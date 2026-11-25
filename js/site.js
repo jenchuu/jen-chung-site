@@ -26,8 +26,8 @@
   // ✏️ Resume: the nav's Resume link opens the PDF that matches the theme the visitor is in.
   //    Paste each Google Drive share link here (Share → Anyone with the link → Copy link).
   const RESUME = {
-    light: 'https://drive.google.com/file/d/1gC43h86qrHcaTnvZw_c9qj-CiYkb4hD7/view?usp=sharing',
-    dark:  'https://drive.google.com/file/d/1hg1xwrjLSss-u9hjlwXVdXjhtpNFbh0u/view?usp=sharing',
+    light: 'https://drive.google.com/file/d/16e9hlULQv1EsJTbdrSwxLfKvE3G4rNsr/view?usp=sharing',
+    dark:  'https://drive.google.com/file/d/1K565U7Kp2kzUlFjtP8cKXy8YQYcjrSGX/view?usp=sharing',
   };
 
   /* ---- Light / dark ---------------------------------------------------------- */
