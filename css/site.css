@@ -568,6 +568,11 @@ html.cs-is-locked { overflow-x: clip; }              /* the veil is full-width; 
 .cs-is-locked .cs-pager { display: none; }
 .cs-redact { transition: filter .4s ease; }
 .cs-is-locked .cs-redact { filter: blur(6px); user-select: none; }   /* numbers kept back until the password is entered (Cube: Boards stats) */
+.cs-is-unsealing .cs-redact { filter: blur(6px); }
+/* Unlocked on this device before: the locked part is decrypting (a moment), so keep it out of sight until then */
+.cs-is-unsealing .cs-gated, .cs-is-unsealing .cs-pager, .cs-is-unsealing .to-top-wrap { visibility: hidden; }
+/* While locked, the blurred part is a stand-in with scrambled text (_dev/seal.py); its images are blank boxes */
+.cs-decoy img { background: color-mix(in srgb, var(--text-primary) 12%, transparent); }
 
 /* Previous / next: two equal halves; a long title wraps inside its half */
 .cs-pager { margin-top: 132px; }

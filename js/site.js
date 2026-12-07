@@ -183,38 +183,81 @@
   }
 
   /* ---- Case study password gate --------------------------------------------------- */
-  // On a case study with data-gate, everything after the summary is locked (the page's head
-  // script adds .cs-is-locked): its start shows blurred under the password form, the rest is cut
-  // off. The right password unlocks it as soon as it's typed (or on Enter) and is remembered on
-  // this device. The page only stores the password's SHA-256, so the password itself isn't
-  // readable in the source.
-  // (This keeps casual visitors out; it isn't real security. Anyone who reads the source can
-  // still see the hidden text and images.)
+  // On a case study with data-gate, everything after the summary is ENCRYPTED in the page (#cs-sealed and
+  // assets/<study>/sealed/*.bin, made by _dev/seal.py from the readable copy in _private/, outside the repo).
+  // While locked, a stand-in with scrambled text shows blurred under the password form, cut off. The right
+  // password decrypts it as soon as it's typed (or on Enter); the key is then kept on this device, so next
+  // time it opens straight away. A wrong password simply fails to decrypt.
+  // Crypto (WebCrypto, same as _dev/seal.py): PBKDF2-SHA256 (data-gate-iter rounds) turns the password into a
+  // key that unwraps the content key (data-gate-key); content is AES-256-CTR with an HMAC-SHA256 check.
   const gated = document.querySelector('main[data-gate]');
   const gate = document.getElementById('gate');
   if (gated && gate) {
-    const KEY = `jc-unlocked-${gated.dataset.gate}`;
+    const KEY = `jc-key-${gated.dataset.gate}`;
+    try { localStorage.removeItem(`jc-unlocked-${gated.dataset.gate}`); } catch (err) {}   // the old, unencrypted gate's flag
     const hidden = document.getElementById('cs-gated');
     const form = document.getElementById('gate-form');
     const input = document.getElementById('gate-input');
     const error = document.getElementById('gate-error');
     const reduce = matchMedia('(prefers-reduced-motion: reduce)');
     const locked = () => root.classList.contains('cs-is-locked');
-    // the blurred part can't be clicked, tabbed into or read out while it's locked
-    if (locked()) hidden.inert = true;
     const redacted = document.querySelectorAll('.cs-redact');   // blurred numbers above the form: not read out while locked
-    if (locked()) redacted.forEach((el) => el.setAttribute('aria-hidden', 'true'));
+    const shut = () => { hidden.inert = true; redacted.forEach((el) => el.setAttribute('aria-hidden', 'true')); };
+    if (locked()) shut();                                        // the stand-in can't be clicked, tabbed into or read out
 
-    const sha256 = async (text) => {
-      const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
-      return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
-    };
-    const matches = async () => {
-      try { return (await sha256(input.value.trim())) === gated.dataset.gateHash; } catch (err) { return false; }
-    };
-    function unlock() {
-      if (!locked()) return;
-      try { localStorage.setItem(KEY, '1'); } catch (err) {}
+    const subtle = crypto.subtle;
+    const fromB64 = (str) => Uint8Array.from(atob(str), (c) => c.charCodeAt(0));
+    const toB64 = (buf) => btoa(String.fromCharCode(...buf));
+    async function openSealed(k, blob) {                         // k: AES key (32) + HMAC key (32); blob: iv(8) | data | mac(32)
+      const body = blob.subarray(0, blob.length - 32);
+      const mac = await subtle.importKey('raw', k.subarray(32), { name: 'HMAC', hash: 'SHA-256' }, false, ['verify']);
+      if (!(await subtle.verify('HMAC', mac, blob.subarray(blob.length - 32), body))) throw new Error('wrong key');
+      const aes = await subtle.importKey('raw', k.subarray(0, 32), 'AES-CTR', false, ['decrypt']);
+      const counter = new Uint8Array(16); counter.set(blob.subarray(0, 8));
+      return new Uint8Array(await subtle.decrypt({ name: 'AES-CTR', counter, length: 64 }, aes, body.subarray(8)));
+    }
+    async function keyFrom(password) {                           // throws if the password is wrong
+      const w = fromB64(gated.dataset.gateKey);                  // salt(16) | sealed content key
+      const base = await subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
+      const kek = new Uint8Array(await subtle.deriveBits({ name: 'PBKDF2', salt: w.subarray(0, 16), iterations: Number(gated.dataset.gateIter), hash: 'SHA-256' }, base, 512));
+      return openSealed(kek, w.subarray(16));
+    }
+    // Decrypt the locked part, put it in place, then fill in its images and video as they decrypt.
+    async function reveal(k) {
+      const data = JSON.parse(new TextDecoder().decode(await openSealed(k, fromB64(document.getElementById('cs-sealed').textContent.trim()))));
+      hidden.innerHTML = data.html;
+      redacted.forEach((el, i) => { if (data.redact[i] != null) el.textContent = data.redact[i]; });
+      const urls = {};
+      const load = (id) => (urls[id] ||= fetch(`assets/${gated.dataset.gate}/sealed/${id}.bin`)
+        .then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
+        .then((buf) => openSealed(k, new Uint8Array(buf)))
+        .then((bytes) => URL.createObjectURL(new Blob([bytes], { type: data.media[id] }))));
+      hidden.querySelectorAll('[data-sealed-src], [data-sealed-poster]').forEach((el) => {
+        if (el.dataset.sealedPoster) load(el.dataset.sealedPoster).then((u) => { el.poster = u; }).catch(() => {});
+        if (el.dataset.sealedSrc) load(el.dataset.sealedSrc).then((u) => { el.src = u; }).catch(() => {});
+      });
+      document.dispatchEvent(new CustomEvent('cs:content', { detail: hidden }));   // case study effects for the new part (below)
+    }
+
+    // Opened here before: decrypt with the kept key. If it no longer fits (the password changed), lock.
+    if (root.classList.contains('cs-is-unsealing')) {
+      let saved = null;
+      try { saved = localStorage.getItem(KEY); } catch (err) {}
+      Promise.resolve().then(() => reveal(fromB64(saved)))
+        .then(() => root.classList.remove('cs-is-unsealing'))
+        .catch(() => {
+          try { localStorage.removeItem(KEY); } catch (err) {}
+          root.classList.replace('cs-is-unsealing', 'cs-is-locked');
+          shut();
+        });
+    }
+
+    let busy = false;
+    async function unlock(k) {
+      if (!locked() || busy) return;
+      busy = true;
+      try { await reveal(k); } catch (err) { busy = false; return; }
+      try { localStorage.setItem(KEY, toB64(k)); } catch (err) {}
       try { window.umami?.track('Case study unlocked', { study: gated.dataset.gate }); } catch (err) {}   // analytics (Umami)
       input.blur();
       gate.classList.add('is-opening');                          // fade the veil away, then reveal
@@ -224,15 +267,26 @@
         redacted.forEach((el) => el.removeAttribute('aria-hidden'));
         gate.classList.remove('is-opening', 'is-wrong');
         hidden.scrollIntoView({ behavior: reduce.matches ? 'auto' : 'smooth' });
+        busy = false;
       }, reduce.matches ? 0 : 400);
     }
-    input.addEventListener('input', async () => {
+    // Each try takes a moment (that's what makes guessing slow), so only the latest one counts.
+    let attempt = 0, typingTimer = 0;
+    async function tryPassword() {
+      const n = ++attempt, pw = input.value.trim();
+      if (!pw) return null;
+      try { const k = await keyFrom(pw); return n === attempt ? k : null; } catch (err) { return null; }
+    }
+    input.addEventListener('input', () => {
       if (error.textContent) { error.textContent = ''; gate.classList.remove('is-wrong'); }
-      if (await matches()) unlock();                             // no need to press Enter
+      clearTimeout(typingTimer);
+      typingTimer = setTimeout(async () => { const k = await tryPassword(); if (k) unlock(k); }, 250);   // no need to press Enter
     });
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
-      if (await matches()) { unlock(); return; }
+      clearTimeout(typingTimer);
+      const k = await tryPassword();
+      if (k) { unlock(k); return; }
       gate.classList.remove('is-wrong'); void gate.offsetWidth; gate.classList.add('is-wrong');
       error.textContent = 'Incorrect password. Try again.';
       input.select();
@@ -269,14 +323,14 @@
       const cap = fig && [...fig.children].find((c) => c.tagName === 'FIGCAPTION');
       return cap ? cap.textContent.trim() : '';
     };
-    const visuals = [...new Set([...cs.querySelectorAll('img')].filter((img) => !img.closest('.gate, .theme-toggle')).map(visualOf))];
-    visuals.forEach((v) => {
+    const markVisuals = (scope) => [...new Set([...scope.querySelectorAll('img')].filter((img) => !img.closest('.gate, .theme-toggle, .cs-decoy')).map(visualOf))].forEach((v) => {
       const img = v.matches('img') ? v : v.querySelector('img');
       v.classList.add('cs-zoom');
       v.tabIndex = 0;
       v.setAttribute('role', 'button');
       v.setAttribute('aria-label', `Enlarge image: ${img.alt}`);
     });
+    markVisuals(cs);
     const groupFor = (v) => {
       const set = v.closest('.cs-pair, [data-gallery]');
       const members = set ? [...set.children].filter((c) => c.querySelector('img') || c.matches('img')).map((c) => visualOf(c.matches('img') ? c : c.querySelector('img'))) : [v];
@@ -385,185 +439,191 @@
       step(e.deltaY > 0 ? 1 : -1);
     }, { passive: false });
 
-    // Soft rise (the hidden starting state is in css/site.css, switched on by the page's head script)
-    if (root.classList.contains('cs-rise-ready')) {
-      const RISE_STEP_MS = 80;                                   // ✏️ gap between blocks that arrive together
-      const MAX_WAIT_MS = 240;                                   // ✏️ longest any block waits (so a fast scroll never leaves it blank)
-      const blocks = [...cs.querySelectorAll('.cs-label, .cs-title, .cs-h2, .cs-meta > div, .cs-meta-title, .cs-text > *, .cs-main > :not(.cs-text, .ds-colors, .ds-scale-wrap), '
-        + '.ds-intro, .ds .cs-main > .cs-text, .ds-colors > *, .ds-specimen, .ds-step')];   // (same list as css/site.css)
-      let nextAt = 0;
-      const riseIO = new IntersectionObserver((entries) => {
-        entries.filter((e) => e.isIntersecting)
-          .sort((a, b) => (a.target.compareDocumentPosition(b.target) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1))
-          .forEach((e) => {
-            const now = performance.now();
-            const at = Math.min(Math.max(now, nextAt), now + MAX_WAIT_MS);
-            nextAt = at + RISE_STEP_MS;
-            e.target.style.setProperty('--rise-delay', `${Math.round(at - now)}ms`);
-            e.target.classList.add('is-in');
-            riseIO.unobserve(e.target);
-            // anything above it that flew past unseen is simply shown
-            for (let i = blocks.indexOf(e.target) - 1; i >= 0 && !blocks[i].classList.contains('is-in'); i--) {
-              blocks[i].classList.add('is-in'); riseIO.unobserve(blocks[i]);
-            }
-          });
-      }, { threshold: 0.15 });
-      blocks.forEach((el) => riseIO.observe(el));
-    }
+    // Effects on the case study's content. They run on the page now, and again on the locked part when
+    // the password decrypts it ("cs:content", from the gate above).
+    function enhance(scope) {
+      // Soft rise (the hidden starting state is in css/site.css, switched on by the page's head script)
+      if (root.classList.contains('cs-rise-ready')) {
+        const RISE_STEP_MS = 80;                                   // ✏️ gap between blocks that arrive together
+        const MAX_WAIT_MS = 240;                                   // ✏️ longest any block waits (so a fast scroll never leaves it blank)
+        const blocks = [...scope.querySelectorAll('.cs-label, .cs-title, .cs-h2, .cs-meta > div, .cs-meta-title, .cs-text > *, .cs-main > :not(.cs-text, .ds-colors, .ds-scale-wrap), '
+          + '.ds-intro, .ds .cs-main > .cs-text, .ds-colors > *, .ds-specimen, .ds-step')];   // (same list as css/site.css)
+        let nextAt = 0;
+        const riseIO = new IntersectionObserver((entries) => {
+          entries.filter((e) => e.isIntersecting)
+            .sort((a, b) => (a.target.compareDocumentPosition(b.target) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1))
+            .forEach((e) => {
+              const now = performance.now();
+              const at = Math.min(Math.max(now, nextAt), now + MAX_WAIT_MS);
+              nextAt = at + RISE_STEP_MS;
+              e.target.style.setProperty('--rise-delay', `${Math.round(at - now)}ms`);
+              e.target.classList.add('is-in');
+              riseIO.unobserve(e.target);
+              // anything above it that flew past unseen is simply shown
+              for (let i = blocks.indexOf(e.target) - 1; i >= 0 && !blocks[i].classList.contains('is-in'); i--) {
+                blocks[i].classList.add('is-in'); riseIO.unobserve(blocks[i]);
+              }
+            });
+        }, { threshold: 0.15 });
+        blocks.forEach((el) => riseIO.observe(el));
+      }
 
-    // Load the rest of the page's images in the background once the page is up, so a visitor who
-    // scrolls straight to the end doesn't wait on them.
-    {
-      const warm = () => cs.querySelectorAll('img[loading="lazy"]').forEach((img) => { img.loading = 'eager'; });
-      const later = () => ('requestIdleCallback' in window ? requestIdleCallback(warm, { timeout: 1500 }) : setTimeout(warm, 300));
-      if (document.readyState === 'complete') later(); else addEventListener('load', later, { once: true });
-    }
+      // Load the rest of the page's images in the background once the page is up, so a visitor who
+      // scrolls straight to the end doesn't wait on them.
+      {
+        const warm = () => scope.querySelectorAll('img[loading="lazy"]').forEach((img) => { img.loading = 'eager'; });
+        const later = () => ('requestIdleCallback' in window ? requestIdleCallback(warm, { timeout: 1500 }) : setTimeout(warm, 300));
+        if (document.readyState === 'complete') later(); else addEventListener('load', later, { once: true });
+      }
 
-    // Videos: play (muted) while at least 40% is on screen, pause when scrolled away. If the visitor
-    // pauses one themselves, it stays paused. Start loading a screen ahead. A video marked
-    // data-autoplay="after" waits for the one before it to finish, then plays (now, if it's on
-    // screen, or as soon as it's scrolled to). One without `loop` plays once and then waits for the play button.
-    const vids = [...cs.querySelectorAll('video.cs-video')];
-    vids.forEach((v, i) => {
-      if (!('IntersectionObserver' in window)) return;
-      const autoplay = !matchMedia('(prefers-reduced-motion: reduce)').matches;
-      let byUs = false, userPaused = false, inView = false, armed = v.dataset.autoplay !== 'after';
-      v.addEventListener('pause', () => { if (!byUs && !v.ended) userPaused = true; byUs = false; });
-      v.addEventListener('play', () => { userPaused = false; armed = true; });
-      v.addEventListener('ended', () => { userPaused = true; });   // videos without `loop` play once: scrolling back doesn't restart them (the visitor can press play)
-      if (!armed && vids[i - 1]) vids[i - 1].addEventListener('ended', () => {
-        armed = true; v.preload = 'auto';
-        if (inView && autoplay && !userPaused) v.play().catch(() => {});
-      });
-      new IntersectionObserver(([e]) => { if (e.isIntersecting) v.preload = 'auto'; }, { rootMargin: '100% 0px' }).observe(v);
-      new IntersectionObserver(([e]) => {
-        inView = e.isIntersecting;
-        if (inView && autoplay && armed && !userPaused) v.play().catch(() => {});
-        else if (!inView && !v.paused) { byUs = true; v.pause(); }
-      }, { threshold: 0.4 }).observe(v);
-    });
-
-    // Main images: rise in once both have loaded
-    const heroImgs = [...cs.querySelectorAll('.cs-hero img')];
-    if (heroImgs.length && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      cs.querySelector('.cs-hero').classList.add('will-rise');
-      heroImgs[0].getBoundingClientRect();                       // start from the hidden state, even if they're already loaded
-      const loaded = heroImgs.map((img) => (img.complete ? Promise.resolve() : new Promise((res) => { img.addEventListener('load', res, { once: true }); img.addEventListener('error', res, { once: true }); })));
-      const go = () => requestAnimationFrame(() => requestAnimationFrame(() => heroImgs.forEach((img) => img.classList.add('is-in'))));
-      Promise.all(loaded).then(go);
-      setTimeout(go, 2500);                                      // don't wait forever on a slow connection
-    }
-
-    // % numbers: digits flip through random numbers, then settle left to right (once, in view)
-    const nums = [...cs.querySelectorAll('.cs-stat-num')];
-    if (nums.length && 'IntersectionObserver' in window && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      const FLIP_MS = 50, SETTLE_MS = 1000, EACH_MS = 350;       // ✏️ flip speed, when the first digit settles, then each next
-      nums.forEach((el) => {
-        const final = el.textContent.trim();
-        el.textContent = '';
-        el.append(Object.assign(document.createElement('span'), { className: 'sr-only', textContent: final }),
-          Object.assign(document.createElement('span'), { className: 'scramble', textContent: final }));
-        el.lastChild.setAttribute('aria-hidden', 'true');
-      });
-      const scramble = (el) => {
-        const out = el.querySelector('.scramble');
-        const final = out.textContent;
-        const digits = [...final].map((ch, i) => (/\d/.test(ch) ? i : -1)).filter((i) => i >= 0);
-        const t0 = performance.now();
-        const tick = () => {
-          const t = performance.now() - t0;
-          let done = true;
-          out.textContent = [...final].map((ch, i) => {
-            const k = digits.indexOf(i);
-            if (k < 0 || t >= SETTLE_MS + k * EACH_MS) return ch;
-            done = false;
-            return String(Math.floor(Math.random() * 10));
-          }).join('');
-          if (!done) setTimeout(tick, FLIP_MS);
-        };
-        tick();
-      };
-      const io = new IntersectionObserver((entries) => entries.forEach((e) => {
-        if (e.isIntersecting) { io.unobserve(e.target); scramble(e.target); }
-      }), { threshold: 0.6 });
-      nums.forEach((el) => io.observe(el));
-    }
-
-    // Speech bubbles (.cs-bubbles): each quote pops in as "…" typing dots, then types in, one bubble after
-    // the other (each waits until it's on screen). Screen readers get the quote straight away.
-    const bubbleSets = [...cs.querySelectorAll('.cs-bubbles')];
-    if (bubbleSets.length && 'IntersectionObserver' in window && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      const DOTS_MS = 1100, TYPE_MS = 1500, MAX_CHAR_MS = 35, GAP_MS = 300;   // ✏️ dots time, typing time per bubble, slowest letter, pause between bubbles
-      const wait = (ms) => new Promise((res) => setTimeout(res, ms));
-      const onScreen = (el) => new Promise((res) => {
-        const io = new IntersectionObserver(([e]) => { if (e.isIntersecting) { io.disconnect(); res(); } }, { threshold: 0.6 });
-        io.observe(el);
-      });
-      const type = (live, text) => new Promise((res) => {
-        const each = Math.min(MAX_CHAR_MS, TYPE_MS / text.length), t0 = performance.now();
-        const frame = (now) => {
-          const n = Math.min(text.length, Math.floor((now - t0) / each) + 1);
-          live.textContent = text.slice(0, n);
-          if (n < text.length) requestAnimationFrame(frame); else res();
-        };
-        requestAnimationFrame(frame);
-      });
-      bubbleSets.forEach(async (set) => {
-        const bubbles = [...set.querySelectorAll('blockquote')].map((q) => {
-          const text = q.textContent.trim();
-          const live = Object.assign(document.createElement('div'), { className: 'bubble-live' });
-          live.setAttribute('aria-hidden', 'true');
-          q.textContent = '';
-          q.append(Object.assign(document.createElement('span'), { className: 'sr-only', textContent: text }),
-            Object.assign(document.createElement('span'), { className: 'bubble-ghost', textContent: text }), live);
-          q.querySelector('.bubble-ghost').setAttribute('aria-hidden', 'true');
-          return { q, text, live };
+      // Videos: play (muted) while at least 40% is on screen, pause when scrolled away. If the visitor
+      // pauses one themselves, it stays paused. Start loading a screen ahead. A video marked
+      // data-autoplay="after" waits for the one before it to finish, then plays (now, if it's on
+      // screen, or as soon as it's scrolled to). One without `loop` plays once and then waits for the play button.
+      const vids = [...scope.querySelectorAll('video.cs-video')];
+      vids.forEach((v, i) => {
+        if (!('IntersectionObserver' in window)) return;
+        const autoplay = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+        let byUs = false, userPaused = false, inView = false, armed = v.dataset.autoplay !== 'after';
+        v.addEventListener('pause', () => { if (!byUs && !v.ended) userPaused = true; byUs = false; });
+        v.addEventListener('play', () => { userPaused = false; armed = true; });
+        v.addEventListener('ended', () => { userPaused = true; });   // videos without `loop` play once: scrolling back doesn't restart them (the visitor can press play)
+        if (!armed && vids[i - 1]) vids[i - 1].addEventListener('ended', () => {
+          armed = true; v.preload = 'auto';
+          if (inView && autoplay && !userPaused) v.play().catch(() => {});
         });
-        set.classList.add('is-typing');
-        for (const b of bubbles) {
-          await onScreen(b.q);
-          b.live.innerHTML = '<span class="bubble-dots"><span></span><span></span><span></span></span>';
-          b.live.getBoundingClientRect();                        // start from the popped-out state
-          b.live.classList.add('is-on');
-          await wait(DOTS_MS);
-          await type(b.live, b.text);
-          await wait(GAP_MS);
-        }
+        new IntersectionObserver(([e]) => { if (e.isIntersecting) v.preload = 'auto'; }, { rootMargin: '100% 0px' }).observe(v);
+        new IntersectionObserver(([e]) => {
+          inView = e.isIntersecting;
+          if (inView && autoplay && armed && !userPaused) v.play().catch(() => {});
+          else if (!inView && !v.paused) { byUs = true; v.pause(); }
+        }, { threshold: 0.4 }).observe(v);
       });
-    }
 
-    // Card titles ([data-scramble]): letters flip through random ones, then settle left to right
-    // (once, in view). Spaces and punctuation stay put; screen readers get the real title.
-    const titles = [...cs.querySelectorAll('[data-scramble]')];
-    if (titles.length && 'IntersectionObserver' in window && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      const FLIP_MS = 40, SETTLE_MS = 150, EACH_MS = 25;        // ✏️ flip speed, when the first letter settles, then each next
-      const LOWER = 'abcdefghijklmnopqrstuvwxyz', UPPER = LOWER.toUpperCase();
-      const jumble = (ch) => (/[a-z]/.test(ch) ? LOWER : /[A-Z]/.test(ch) ? UPPER : /\d/.test(ch) ? '0123456789' : '');
-      const randomize = (final, keep) => [...final].map((ch, i) => { const set = jumble(ch); return i < keep || !set ? ch : set[Math.floor(Math.random() * set.length)]; }).join('');
-      titles.forEach((el) => {
-        const final = el.textContent;
-        el.textContent = '';
-        el.append(Object.assign(document.createElement('span'), { className: 'sr-only', textContent: final }),
-          Object.assign(document.createElement('span'), { className: 'scramble', textContent: randomize(final, 0) }));
-        el.lastChild.setAttribute('aria-hidden', 'true');
-        el.dataset.final = final;
-      });
-      const run = (el) => {
-        const out = el.querySelector('.scramble'), final = el.dataset.final, letters = [...final];
-        const t0 = performance.now();
-        const tick = () => {
-          const t = performance.now() - t0;
-          const keep = t < SETTLE_MS ? 0 : Math.floor((t - SETTLE_MS) / EACH_MS) + 1;
-          out.textContent = randomize(final, keep);
-          if (keep < letters.length) setTimeout(tick, FLIP_MS);
+      // Main images: rise in once both have loaded
+      const heroImgs = [...scope.querySelectorAll('.cs-hero img')];
+      if (heroImgs.length && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        cs.querySelector('.cs-hero').classList.add('will-rise');
+        heroImgs[0].getBoundingClientRect();                       // start from the hidden state, even if they're already loaded
+        const loaded = heroImgs.map((img) => (img.complete ? Promise.resolve() : new Promise((res) => { img.addEventListener('load', res, { once: true }); img.addEventListener('error', res, { once: true }); })));
+        const go = () => requestAnimationFrame(() => requestAnimationFrame(() => heroImgs.forEach((img) => img.classList.add('is-in'))));
+        Promise.all(loaded).then(go);
+        setTimeout(go, 2500);                                      // don't wait forever on a slow connection
+      }
+
+      // % numbers: digits flip through random numbers, then settle left to right (once, in view)
+      const nums = [...scope.querySelectorAll('.cs-stat-num')];
+      if (nums.length && 'IntersectionObserver' in window && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        const FLIP_MS = 50, SETTLE_MS = 1000, EACH_MS = 350;       // ✏️ flip speed, when the first digit settles, then each next
+        nums.forEach((el) => {
+          const final = el.textContent.trim();
+          el.textContent = '';
+          el.append(Object.assign(document.createElement('span'), { className: 'sr-only', textContent: final }),
+            Object.assign(document.createElement('span'), { className: 'scramble', textContent: final }));
+          el.lastChild.setAttribute('aria-hidden', 'true');
+        });
+        const scramble = (el) => {
+          const out = el.querySelector('.scramble');
+          const final = out.textContent;
+          const digits = [...final].map((ch, i) => (/\d/.test(ch) ? i : -1)).filter((i) => i >= 0);
+          const t0 = performance.now();
+          const tick = () => {
+            const t = performance.now() - t0;
+            let done = true;
+            out.textContent = [...final].map((ch, i) => {
+              const k = digits.indexOf(i);
+              if (k < 0 || t >= SETTLE_MS + k * EACH_MS) return ch;
+              done = false;
+              return String(Math.floor(Math.random() * 10));
+            }).join('');
+            if (!done) setTimeout(tick, FLIP_MS);
+          };
+          tick();
         };
-        tick();
-      };
-      const io = new IntersectionObserver((entries) => entries.forEach((e) => {
-        if (e.isIntersecting) { io.unobserve(e.target); run(e.target); }
-      }), { threshold: 0.6 });
-      titles.forEach((el) => io.observe(el));
+        const io = new IntersectionObserver((entries) => entries.forEach((e) => {
+          if (e.isIntersecting) { io.unobserve(e.target); scramble(e.target); }
+        }), { threshold: 0.6 });
+        nums.forEach((el) => io.observe(el));
+      }
+
+      // Speech bubbles (.cs-bubbles): each quote pops in as "…" typing dots, then types in, one bubble after
+      // the other (each waits until it's on screen). Screen readers get the quote straight away.
+      const bubbleSets = [...scope.querySelectorAll('.cs-bubbles')];
+      if (bubbleSets.length && 'IntersectionObserver' in window && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        const DOTS_MS = 1100, TYPE_MS = 1500, MAX_CHAR_MS = 35, GAP_MS = 300;   // ✏️ dots time, typing time per bubble, slowest letter, pause between bubbles
+        const wait = (ms) => new Promise((res) => setTimeout(res, ms));
+        const onScreen = (el) => new Promise((res) => {
+          const io = new IntersectionObserver(([e]) => { if (e.isIntersecting) { io.disconnect(); res(); } }, { threshold: 0.6 });
+          io.observe(el);
+        });
+        const type = (live, text) => new Promise((res) => {
+          const each = Math.min(MAX_CHAR_MS, TYPE_MS / text.length), t0 = performance.now();
+          const frame = (now) => {
+            const n = Math.min(text.length, Math.floor((now - t0) / each) + 1);
+            live.textContent = text.slice(0, n);
+            if (n < text.length) requestAnimationFrame(frame); else res();
+          };
+          requestAnimationFrame(frame);
+        });
+        bubbleSets.forEach(async (set) => {
+          const bubbles = [...set.querySelectorAll('blockquote')].map((q) => {
+            const text = q.textContent.trim();
+            const live = Object.assign(document.createElement('div'), { className: 'bubble-live' });
+            live.setAttribute('aria-hidden', 'true');
+            q.textContent = '';
+            q.append(Object.assign(document.createElement('span'), { className: 'sr-only', textContent: text }),
+              Object.assign(document.createElement('span'), { className: 'bubble-ghost', textContent: text }), live);
+            q.querySelector('.bubble-ghost').setAttribute('aria-hidden', 'true');
+            return { q, text, live };
+          });
+          set.classList.add('is-typing');
+          for (const b of bubbles) {
+            await onScreen(b.q);
+            b.live.innerHTML = '<span class="bubble-dots"><span></span><span></span><span></span></span>';
+            b.live.getBoundingClientRect();                        // start from the popped-out state
+            b.live.classList.add('is-on');
+            await wait(DOTS_MS);
+            await type(b.live, b.text);
+            await wait(GAP_MS);
+          }
+        });
+      }
+
+      // Card titles ([data-scramble]): letters flip through random ones, then settle left to right
+      // (once, in view). Spaces and punctuation stay put; screen readers get the real title.
+      const titles = [...scope.querySelectorAll('[data-scramble]')];
+      if (titles.length && 'IntersectionObserver' in window && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        const FLIP_MS = 40, SETTLE_MS = 150, EACH_MS = 25;        // ✏️ flip speed, when the first letter settles, then each next
+        const LOWER = 'abcdefghijklmnopqrstuvwxyz', UPPER = LOWER.toUpperCase();
+        const jumble = (ch) => (/[a-z]/.test(ch) ? LOWER : /[A-Z]/.test(ch) ? UPPER : /\d/.test(ch) ? '0123456789' : '');
+        const randomize = (final, keep) => [...final].map((ch, i) => { const set = jumble(ch); return i < keep || !set ? ch : set[Math.floor(Math.random() * set.length)]; }).join('');
+        titles.forEach((el) => {
+          const final = el.textContent;
+          el.textContent = '';
+          el.append(Object.assign(document.createElement('span'), { className: 'sr-only', textContent: final }),
+            Object.assign(document.createElement('span'), { className: 'scramble', textContent: randomize(final, 0) }));
+          el.lastChild.setAttribute('aria-hidden', 'true');
+          el.dataset.final = final;
+        });
+        const run = (el) => {
+          const out = el.querySelector('.scramble'), final = el.dataset.final, letters = [...final];
+          const t0 = performance.now();
+          const tick = () => {
+            const t = performance.now() - t0;
+            const keep = t < SETTLE_MS ? 0 : Math.floor((t - SETTLE_MS) / EACH_MS) + 1;
+            out.textContent = randomize(final, keep);
+            if (keep < letters.length) setTimeout(tick, FLIP_MS);
+          };
+          tick();
+        };
+        const io = new IntersectionObserver((entries) => entries.forEach((e) => {
+          if (e.isIntersecting) { io.unobserve(e.target); run(e.target); }
+        }), { threshold: 0.6 });
+        titles.forEach((el) => io.observe(el));
+      }
     }
+    enhance(cs);
+    document.addEventListener('cs:content', (e) => { markVisuals(e.detail); enhance(e.detail); });
 
     cs.addEventListener('click', (e) => { const v = e.target.closest('.cs-zoom'); if (v) open(v); });
     cs.addEventListener('keydown', (e) => {
@@ -644,9 +704,8 @@
   const toTop = document.querySelector('.to-top-wrap .to-top');
   if (toTop) {
     root.classList.add('to-top-ready');
-    const lastHeading = [...document.querySelectorAll('.cs-section > .cs-h2')].pop();
     let toTopTimer = 0;
-    const reached = () => (lastHeading
+    const reached = (lastHeading = [...document.querySelectorAll('.cs-section > .cs-h2')].pop()) => (lastHeading   // (looked up each time: a locked part arrives later)
       ? lastHeading.getBoundingClientRect().bottom <= innerHeight
       : innerHeight + scrollY >= document.documentElement.scrollHeight - 4);   // (no headings: the page's bottom)
     const checkReached = () => {
