@@ -55,7 +55,7 @@
 </script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Crimson+Text:wght@400;600;700&family=Inter:ital,wght@0,400;0,500;1,400&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Crimson+Text:wght@400;600;700&family=Inter:ital,wght@0,400;0,500;1,400&family=Lato:wght@400&display=swap">
 <link rel="stylesheet" href="css/site.css">
 </head>
 <body>
@@ -136,7 +136,7 @@
           </div>
         </a>
 
-        <a class="card reveal" href="cube-comments.html" data-umami-event="Case study card" data-umami-event-study="cube-comments">   <!-- a short page (hero + promo video) until the full case study is written -->
+        <a class="card reveal" href="cube-comments.html" data-umami-event="Case study card" data-umami-event-study="cube-comments">   <!-- a short page (hero + feature video) until the full case study is written -->
           <div class="card-media"><img src="assets/work/cube-comments.webp" alt="Cube comments and @mentions" width="974" height="700" loading="lazy"></div>
           <div class="card-body">
             <h3 class="card-label">CUBE: COMMENTS</h3>
@@ -148,57 +148,85 @@
     </div>
   </section>
 
-  <!-- ===== Archive: saved for a later release =====
-       Hidden for the first release: a <template> isn't shown, read out or loaded. To bring it back, delete the
-       <template> and </template> lines (js/site.js and css/site.css still handle #archive).
-       ⚠️ Also switch venmo.html's pager back to "BACK TO ← Archive" (href index.html#archive, aria-label "Back to Archive"). -->
-  <template id="archive-later">
+  <!-- ===== Archive =====
+       Figma "Portfolio designs 2026" › Home_LightTheme_Final › Archive (12619:15492).
+       A receipt (tilted 2°) listing past projects; the selected one plays on the right (js/site.js).
+       Each video plays once, then the next item is picked automatically; clicking an item jumps to it.
+       ✏️ Each item: number, title, two #tags, year, and its video (assets/archive/<name>.mp4 + <name>-poster.webp)
+       or image (data-image, plus data-link for a case study). data-label describes the video for screen readers.
+       The description shown under the video is the hidden .rc-desc. Update ITEMS / YEARS at the bottom too. -->
   <section class="section wrap" id="archive" aria-labelledby="archive-title">
-    <div>
-      <h2 id="archive-title">Archive</h2>
-      <!-- ✏️ Placeholder images and copy from Figma — replace as the archive is decided.
-           To link a card, change <div class="card reveal"> to <a class="card reveal" href="…"> (and </div> to </a>). -->
-      <div class="grid grid-archive">
-        <div class="card reveal">
-          <div class="card-media"><img src="assets/archive/cube-ai-improvements.webp" alt="" width="618" height="616"></div>
-          <div class="card-body"><h3 class="card-label">CUBE: AI IMPROVEMENTS</h3><p class="card-desc">Led AI UX improvements across Boards, Decks, Planner, and AI Analyst</p></div>
+    <div class="archive">
+      <div class="receipt"><div class="receipt-paper">
+        <header class="rc-head">
+          <h2 id="archive-title">Archive</h2>
+          <p class="rc-store"><span lang="ja">ジェンマート</span><span aria-hidden="true">•</span><span lang="ja">ロサンゼルス</span></p>
+        </header>
+        <hr class="rc-rule">
+        <ol class="rc-items">
+          <li><button class="rc-item" type="button" aria-pressed="false" data-video="assets/archive/cube-build-with-ai.mp4" data-poster="assets/archive/cube-build-with-ai-poster.webp" data-label="Cube&#x27;s Build with AI: describing a widget in plain English across Boards and Decks">
+            <span class="rc-num">01</span><span class="rc-name"><span class="rc-title">Cube: Build with AI</span><span class="rc-tags"><span>#Feature-improvement</span><span>#Fintech</span></span></span><span class="rc-year">2026</span>
+            <span class="rc-desc" hidden>Helps finance teams build charts, tables, and metrics faster with AI, by describing them in plain English instead of configuring them by hand.</span>
+          </button></li>
+          <li><button class="rc-item" type="button" aria-pressed="false" data-video="assets/archive/cube-ai-reasoning.mp4" data-poster="assets/archive/cube-ai-reasoning-poster.webp" data-label="Cube&#x27;s AI assistant showing its steps and reasoning while it answers">
+            <span class="rc-num">02</span><span class="rc-name"><span class="rc-title">Cube: AI reasoning</span><span class="rc-tags"><span>#Feature-improvement</span><span>#Trust</span></span></span><span class="rc-year">2026</span>
+            <span class="rc-desc" hidden>Increases transparency and trust with finance users through improved AI chat steps and reasoning.</span>
+          </button></li>
+          <li><button class="rc-item" type="button" aria-pressed="false" data-video="assets/archive/cube-tables.mp4" data-poster="assets/archive/cube-tables-poster.webp" data-label="Building and editing a table in Cube&#x27;s web app">
+            <span class="rc-num">03</span><span class="rc-name"><span class="rc-title">Cube: Tables</span><span class="rc-tags"><span>#New-feature</span><span>#Data-heavy-UI</span></span></span><span class="rc-year">2026</span>
+            <span class="rc-desc" hidden>Lets finance teams build and edit tables in Cube&#x27;s web app, that stay in sync with spreadsheet apps and the consolidated model.</span>
+          </button></li>
+          <li><button class="rc-item" type="button" aria-pressed="false" data-video="assets/archive/cube-decks.mp4" data-poster="assets/archive/cube-decks-poster.webp" data-label="Adding a live Cube widget to a slide deck">
+            <span class="rc-num">04</span><span class="rc-name"><span class="rc-title">Cube: Decks</span><span class="rc-tags"><span>#New-feature</span><span>#Integration</span></span></span><span class="rc-year">2026</span>
+            <span class="rc-desc" hidden>Brings live dashboard widgets into PowerPoint and Google Slides, so finance teams can refresh an entire board deck from their source of truth in one click instead of rebuilding it from screenshots every quarter.</span>
+          </button></li>
+          <li><button class="rc-item" type="button" aria-pressed="false" data-video="assets/archive/cube-planner.mp4" data-poster="assets/archive/cube-planner-poster.webp" data-label="Cube Planner: asking AI for a plan, then reviewing it">
+            <span class="rc-num">05</span><span class="rc-name"><span class="rc-title">Cube: Planner</span><span class="rc-tags"><span>#New-feature</span><span>#AI-integrated</span></span></span><span class="rc-year">2026</span>
+            <span class="rc-desc" hidden>Empowers finance teams to build and compare scenarios with AI: describe a plan in plain language and AI builds it from their Cube data, shows its impact, and saves it as a reviewable plan.</span>
+          </button></li>
+          <li><button class="rc-item" type="button" aria-pressed="false" data-video="assets/archive/cube-background-tasks.mp4" data-poster="assets/archive/cube-background-tasks-poster.webp" data-short="Bkgrd tasks" data-label="Background task cards stepping from queued to completed">
+            <span class="rc-num">06</span><span class="rc-name"><span class="rc-title">Cube: Background tasks</span><span class="rc-tags"><span>#Feature-improvement</span><span>#System-status</span></span></span><span class="rc-year">2026</span>
+            <span class="rc-desc" hidden>Improved background task card states help finance teams see exactly where each import and scheduled task stands, step by step from queued to completed, so they&#x27;re never left in the dark about their task&#x27;s progress or have to wait on support help.</span>
+          </button></li>
+          <li><button class="rc-item" type="button" aria-pressed="false" data-video="assets/archive/cube-sidebar-navigation.mp4" data-poster="assets/archive/cube-sidebar-navigation-poster.webp" data-short="Sidebar nav" data-label="Cube&#x27;s restructured sidebar navigation, expanded and collapsed">
+            <span class="rc-num">07</span><span class="rc-name"><span class="rc-title">Cube: Sidebar navigation</span><span class="rc-tags"><span>#Info-architecture</span><span>#Design-systems</span></span></span><span class="rc-year">2025</span>
+            <span class="rc-desc" hidden>Scalable foundation for new features and discoverability by restructuring the sidebar navigation from system labels to FP&amp;A workflow taxonomy, validated through a card sort with internal sales team and 8 UserTesting sessions.</span>
+          </button></li>
+          <li><button class="rc-item" type="button" aria-pressed="false" data-image="assets/archive/venmo-screens.webp" data-link="venmo.html" data-label="Venmo screens for splitting an uneven shared bill">
+            <span class="rc-num">08</span><span class="rc-name"><span class="rc-title">Venmo: Bill splits</span><span class="rc-tags"><span>#Feature-improvement</span><span>#Concept</span></span></span><span class="rc-year">2021</span>
+            <span class="rc-desc" hidden>Feature added to Venmo to help users easily split uneven shared bills.</span>
+          </button></li>
+        </ol>
+        <hr class="rc-rule">
+        <dl class="rc-totals">
+          <div class="rc-strong"><dt>ITEMS</dt><dd>8</dd></div>   <!-- ✏️ -->
+          <div class="rc-strong"><dt>YEARS</dt><dd>2021–2026</dd></div>   <!-- ✏️ -->
+          <div><dt>PAID WITH</dt><dd>MATCHA</dd></div>
+        </dl>
+        <hr class="rc-rule">
+        <p class="rc-thanks"><span lang="ja">ありがとうございました！</span><span>Please come again~</span></p>
+        <div class="rc-code"><svg class="rc-barcode" viewBox="0 0 216 48" width="216" height="48" fill="currentColor" aria-hidden="true"><rect x="0" width="1" height="48"/><rect x="2" width="2" height="48"/><rect x="5" width="2" height="48"/><rect x="8" width="1" height="48"/><rect x="10" width="2" height="48"/><rect x="13" width="1" height="48"/><rect x="15" width="2" height="48"/><rect x="18" width="2" height="48"/><rect x="21" width="1" height="48"/><rect x="23" width="2" height="48"/><rect x="27" width="2" height="48"/><rect x="30" width="1" height="48"/><rect x="32" width="2" height="48"/><rect x="35" width="1" height="48"/><rect x="38" width="2" height="48"/><rect x="41" width="1" height="48"/><rect x="43" width="2" height="48"/><rect x="46" width="2" height="48"/><rect x="49" width="1" height="48"/><rect x="51" width="2" height="48"/><rect x="54" width="1" height="48"/><rect x="56" width="2" height="48"/><rect x="59" width="2" height="48"/><rect x="62" width="1" height="48"/><rect x="65" width="2" height="48"/><rect x="68" width="2" height="48"/><rect x="71" width="1" height="48"/><rect x="73" width="2" height="48"/><rect x="76" width="1" height="48"/><rect x="78" width="2" height="48"/><rect x="82" width="1" height="48"/><rect x="84" width="2" height="48"/><rect x="87" width="2" height="48"/><rect x="90" width="1" height="48"/><rect x="92" width="2" height="48"/><rect x="95" width="1" height="48"/><rect x="97" width="2" height="48"/><rect x="100" width="2" height="48"/><rect x="103" width="1" height="48"/><rect x="105" width="2" height="48"/><rect x="109" width="2" height="48"/><rect x="112" width="1" height="48"/><rect x="114" width="2" height="48"/><rect x="117" width="2" height="48"/><rect x="120" width="1" height="48"/><rect x="122" width="2" height="48"/><rect x="125" width="1" height="48"/><rect x="127" width="2" height="48"/><rect x="130" width="2" height="48"/><rect x="133" width="1" height="48"/><rect x="136" width="2" height="48"/><rect x="139" width="2" height="48"/><rect x="142" width="1" height="48"/><rect x="144" width="2" height="48"/><rect x="147" width="1" height="48"/><rect x="149" width="2" height="48"/><rect x="153" width="2" height="48"/><rect x="156" width="1" height="48"/><rect x="158" width="2" height="48"/><rect x="161" width="2" height="48"/><rect x="164" width="1" height="48"/><rect x="166" width="2" height="48"/><rect x="169" width="1" height="48"/><rect x="171" width="2" height="48"/><rect x="174" width="2" height="48"/><rect x="177" width="1" height="48"/><rect x="180" width="2" height="48"/><rect x="183" width="1" height="48"/><rect x="185" width="2" height="48"/><rect x="188" width="2" height="48"/><rect x="191" width="1" height="48"/><rect x="193" width="2" height="48"/><rect x="196" width="1" height="48"/><rect x="198" width="2" height="48"/><rect x="201" width="2" height="48"/><rect x="204" width="1" height="48"/><rect x="207" width="2" height="48"/><rect x="210" width="1" height="48"/><rect x="212" width="2" height="48"/><rect x="215" width="1" height="48"/></svg><span>00808 01234 7769</span></div>
+      </div></div>
+
+      <div class="archive-player">
+        <div class="archive-screen">
+          <video class="archive-video" muted playsinline preload="none" width="1440" height="1024"></video>
+          <img class="archive-shot" alt="" width="970" height="700" hidden>
+          <button class="archive-toggle" type="button" aria-label="Pause video">
+            <svg class="i-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13M16 5.5v13" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round"/></svg>
+            <svg class="i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.6v12.8a.6.6 0 0 0 .9.5l10.2-6.4a.6.6 0 0 0 0-1L8.9 5.1a.6.6 0 0 0-.9.5Z" fill="currentColor"/></svg>
+          </button>
+          <button class="archive-expand" type="button" aria-label="Play full screen">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
         </div>
-        <div class="card reveal">
-          <div class="card-media"><img src="assets/archive/cube-background-tasks.webp" alt="" width="618" height="616"></div>
-          <div class="card-body"><h3 class="card-label">CUBE: BACKGROUND TASKS</h3><p class="card-desc">Improved background task card states</p></div>
-        </div>
-        <div class="card reveal">
-          <div class="card-media"><img src="assets/archive/cube-tables.webp" alt="" width="618" height="616"></div>
-          <div class="card-body"><h3 class="card-label">CUBE: TABLES</h3><p class="card-desc">New feature where users can build tables directly in Cube Workspace and have it available everywhere tables are used, including spreadsheet</p></div>
-        </div>
-        <div class="card reveal">
-          <div class="card-media"><img src="assets/archive/beacon-internal-teams.webp" alt="" width="618" height="616"></div>
-          <div class="card-body"><h3 class="card-label">BEACON: INTERNAL TEAMS</h3><p class="card-desc">Helping aviation professionals manage parts requests to fix planes quickly so they can get back to flying</p></div>
-        </div>
-        <div class="card reveal">
-          <div class="card-media"><img src="assets/archive/beacon-pause-maintenance.webp" alt="" width="618" height="616"></div>
-          <div class="card-body"><h3 class="card-label">BEACON: PAUSE MAINTENANCE</h3><p class="card-desc">Feature added to Venmo to help users easily split uneven shared bills</p></div>
-        </div>
-        <div class="card reveal">
-          <div class="card-media"><img src="assets/archive/beacon-custom-message-tags.webp" alt="" width="618" height="616"></div>
-          <div class="card-body"><h3 class="card-label">BEACON: CUSTOM MESSAGE TAGS</h3><p class="card-desc">Feature added to Venmo to help users easily split uneven shared bills</p></div>
-        </div>
-        <a class="card reveal" href="venmo.html" data-umami-event="Case study card" data-umami-event-study="venmo">   <!-- opens the Venmo case study -->
-          <div class="card-media"><img src="assets/archive/venmo.webp" alt="" width="618" height="616"></div>
-          <div class="card-body"><h3 class="card-label">VENMO</h3><p class="card-desc">Feature added to Venmo to help users easily split uneven shared bills</p></div>
-        </a>
-        <div class="card reveal">
-          <div class="card-media"><img src="assets/archive/hack-for-la.webp" alt="" width="618" height="616"></div>
-          <div class="card-body"><h3 class="card-label">HACK FOR LA: CIVIC TECH JOBS</h3><p class="card-desc">Helping aviation professionals manage parts requests to fix planes quickly so they can get back to flying</p></div>
-        </div>
-        <div class="card reveal">
-          <div class="card-media"><img src="assets/archive/traversync.webp" alt="" width="618" height="616"></div>
-          <div class="card-body"><h3 class="card-label">TRAVERSYNC: MOBILE APP</h3><p class="card-desc">Feature added to Venmo to help users easily split uneven shared bills</p></div>
+        <div class="archive-info">
+          <p class="archive-desc"></p>
+          <a class="card-cta archive-link" href="venmo.html" data-umami-event="Case study card" data-umami-event-study="venmo" hidden>View case study <span class="arrow">--&gt;</span></a>
         </div>
       </div>
     </div>
   </section>
-  </template>
 </main>
 
 <!-- ===== Footer ===== -->

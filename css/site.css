@@ -247,12 +247,8 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 
 .grid { display: grid; row-gap: 48px; }
 .grid-work { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 48px; }   /* same as the row gap; cards are 487px wide at full width */
-.grid-archive { grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 48px; }
-@media (max-width: 999px) {
-  .grid-archive { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 32px; }
-}
 @media (max-width: 759px) {
-  .grid-work, .grid-archive { grid-template-columns: 1fr; row-gap: 40px; }
+  .grid-work { grid-template-columns: 1fr; row-gap: 40px; }
   .section h2 { font-size: 32px; margin-bottom: 32px; }
   #work { padding-top: 64px; padding-bottom: 80px; }
 }
@@ -278,7 +274,10 @@ a.card:focus-visible .card-media::after { opacity: 1; }
 .card-media img { transition: transform .8s var(--ease-out); }
 a.card:hover .card-media img,
 a.card:focus-visible .card-media img { transform: scale(1.06); }   /* slow zoom under the overlay */
-.grid-archive .card-media { aspect-ratio: 309 / 308; }
+.card-meta { display: flex; justify-content: space-between; align-items: center; gap: 16px; align-self: stretch;
+  font-family: var(--font-sans); font-size: 14px; line-height: 1.37; }
+.card .chips { margin: 0; flex-wrap: wrap; font-family: var(--font-sans); }
+.chips-purple li { border-color: var(--accent-hover); color: var(--text-heading); }
 .card-media img { width: 100%; height: 100%; object-fit: cover; }
 .card-body { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
 .card-label { margin: 0; font-family: var(--font-sans); font-weight: 400; font-size: 14px; line-height: 1.37; }
@@ -302,7 +301,7 @@ a.card:focus-visible .card-cta .arrow { transform: translateX(4px); }
 a.card:focus-visible .card-cta, .cs-pager a:focus-visible,
 a.card:active .card-cta, .cs-pager a:active { color: var(--accent-hover); }
 
-/* ---- Entrance: cards drop in from above as they scroll into view (archive: from the left) ----
+/* ---- Entrance: cards drop in from above as they scroll into view ----
    Only when JS has marked the page ready (so cards are never hidden without JS).
    Cards come in reading order, 0.5s apart (see js/site.js). */
 .reveal-ready .reveal > * {   /* the card's contents animate; the card itself stays measurable */
@@ -316,14 +315,10 @@ a.card:active .card-cta, .cs-pager a:active { color: var(--accent-hover); }
 }
 .reveal-ready .reveal > .card-body { transition-delay: calc(var(--reveal-delay, 0s) + .2s); }
 .reveal-ready .reveal.is-in > * { opacity: 1; transform: none; clip-path: inset(-8px -8px -8px -8px); }
-/* Archive cards: quicker, and they wipe in from the left (the row slides sideways) */
-.reveal-ready .grid-archive > .reveal > * { --reveal-dur: .8s; transform: translateX(-24px); clip-path: inset(0 100% 0 0); }
-.reveal-ready .grid-archive > .reveal > .card-body { transition-delay: calc(var(--reveal-delay, 0s) + .1s); }
-.reveal-ready .grid-archive > .reveal.is-in > * { transform: none; clip-path: inset(-8px -8px -8px -8px); }
 /* Delays are set per card by js/site.js (reading order, 0.5s apart). */
 @media (prefers-reduced-motion: reduce) {
   a.card:hover .card-cta .arrow, a.card:hover .card-media img { transform: none; }
-  .reveal-ready .reveal > *, .reveal-ready .grid-archive > .reveal > * { transform: none; clip-path: none; transition: opacity .4s ease; }
+  .reveal-ready .reveal > * { transform: none; clip-path: none; transition: opacity .4s ease; }
 }
 
 /* ---- Footer ---------------------------------------------------------------------- */
@@ -350,29 +345,179 @@ a.card:active .card-cta, .cs-pager a:active { color: var(--accent-hover); }
 .colophon-icons { display: inline-flex; align-items: center; gap: 2px; margin-left: 4px; vertical-align: -2px; }
 .colophon-icons img { width: 12px; height: 15px; }
 
-/* ---- Archive: horizontal scroll ------------------------------------------------------
-   A row of cards. js/site.js pins the section and slides the row left as you scroll down;
-   with reduced motion or on very short screens it's a row you swipe (with snap). */
-.grid-archive {
-  display: flex; gap: 48px;
-  grid-template-columns: none;
-  overflow-x: auto; overscroll-behavior-x: contain;
-  scroll-snap-type: x mandatory;
-  scrollbar-width: none;
-  margin-inline: calc(-1 * var(--layout-gutter)); padding-inline: var(--layout-gutter);
-  scroll-padding-inline: var(--layout-gutter);
-}
-.grid-archive::-webkit-scrollbar { display: none; }
-.grid-archive > .card { flex: 0 0 min(380px, 46vh, 78vw); scroll-snap-align: start; }
-@media (max-width: 759px) { .grid-archive { gap: 24px; } }
 
-/* pinned (set by JS) */
-.archive-pin { position: relative; }
-.archive-stage { position: sticky; display: flex; align-items: center; overflow-x: clip; }   /* top: set by JS (centered) */
-.archive-stage > div { width: 100%; max-width: var(--layout-content); margin-inline: auto; }
-#archive.is-pinned .grid-archive { overflow: visible; scroll-snap-type: none; will-change: transform; }
-.archive-pin { max-width: none; margin-inline: calc(-1 * var(--layout-gutter)); }                 /* full-bleed: cards slide off the screen edge */
-.archive-stage { padding-inline: var(--layout-gutter); }
+/* ---- Archive: receipt + player ------------------------------------------------------
+   Figma "Portfolio designs 2026" › Home_LightTheme_Final › Archive (12619:15492).
+   The receipt is paper, so it keeps the same white + ink in both themes (like the screenshots).
+   Its zigzag top and bottom are cut out of the paper itself with a mask (teeth 24.375 × 6px, as the
+   Figma "Vector 1" edge), so the edges are always flush with the paper. The shadow + tilt sit on the
+   outer .receipt so the shadow follows the teeth. js/site.js picks the item and plays its video. */
+.archive { display: flex; align-items: center; gap: 40px; padding-top: 8px; }   /* receipt 350 + 40 gap, the video takes the rest */
+.receipt {
+  --rc-ink: #222222; --rc-muted: #75705e;
+  --rc-pick: #f0e5ff;                    /* the selected item */
+  --rc-hover: #f7f2ff;
+  --rc-tilt: -2deg;                      /* ✏️ */
+  flex: none; width: 350px;
+  margin: 7px 13.5px;                    /* room for the tilt: 377 × 795 once rotated, as in Figma */
+  rotate: var(--rc-tilt);
+  filter: drop-shadow(0 4px 4px rgb(0 0 0 / .25));
+}
+.receipt-paper {
+  --tooth-top: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24.375 6' preserveAspectRatio='none'%3E%3Cpath d='M0 6 12.1875 0 24.375 6Z'/%3E%3C/svg%3E");
+  --tooth-bottom: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24.375 6' preserveAspectRatio='none'%3E%3Cpath d='M0 0 12.1875 6 24.375 0Z'/%3E%3C/svg%3E");
+  display: flex; flex-direction: column; gap: 16px;
+  padding: 30px 24px;                    /* 6px of teeth + 24px */
+  background: #fff; color: var(--rc-ink);
+  -webkit-mask-image: var(--tooth-top), linear-gradient(#000 0 0), var(--tooth-bottom);
+          mask-image: var(--tooth-top), linear-gradient(#000 0 0), var(--tooth-bottom);
+  -webkit-mask-position: 0 0, 0 5.5px, 0 100%;
+          mask-position: 0 0, 0 5.5px, 0 100%;
+  -webkit-mask-size: 24.375px 6px, 100% calc(100% - 11px), 24.375px 6px;   /* the middle overlaps the teeth by .5px: no seam */
+          mask-size: 24.375px 6px, 100% calc(100% - 11px), 24.375px 6px;
+  -webkit-mask-repeat: round no-repeat, no-repeat, round no-repeat;          /* round: whole teeth at any width */
+          mask-repeat: round no-repeat, no-repeat, round no-repeat;
+}
+.rc-head { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+#archive .rc-head h2 { margin: 0; font-size: 24px; line-height: 1.5; color: var(--rc-ink); }
+.rc-store, .rc-thanks { display: flex; gap: 2px; margin: 0; font-family: "Lato", var(--font-sans); font-size: 12px; line-height: 1.5; color: var(--rc-muted); }
+.rc-rule { height: .5px; margin: 0; border: 0; background: repeating-linear-gradient(90deg, var(--rc-muted) 0 2.5px, transparent 2.5px 4px); }
+.rc-items { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.rc-item {
+  display: flex; align-items: flex-start; width: 100%;
+  padding: 4px; border: 0; border-radius: 4px;
+  background: transparent; color: inherit; text-align: left; cursor: pointer;
+  font-family: var(--font-serif); font-size: 16px; line-height: 1.37;
+  transition: background-color .2s ease;
+}
+.rc-item[aria-pressed="true"] { background: var(--rc-pick); }
+@media (hover: hover) { .rc-item:hover:not([aria-pressed="true"]) { background: var(--rc-hover); } }
+.rc-num { flex: none; width: 16px; margin-right: 16px; color: var(--rc-muted); }
+.rc-name { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.rc-tags { display: flex; flex-wrap: wrap; column-gap: 4px; font-family: var(--font-sans); font-size: 10px; color: var(--rc-muted); }
+.rc-year { flex: none; margin-left: 8px; color: var(--rc-muted); }
+.rc-totals { display: flex; flex-direction: column; gap: 4px; margin: 0; font-family: var(--font-serif); font-size: 14px; line-height: 1.37; }
+.rc-totals div { display: flex; justify-content: space-between; }
+.rc-totals dt, .rc-totals dd { margin: 0; }
+.rc-strong { font-weight: 600; }
+.rc-thanks { flex-direction: column; align-items: center; gap: 4px; }
+.rc-code { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.rc-barcode { display: block; width: 216px; height: 48px; color: var(--rc-ink); }
+.rc-code span { font-family: "Lato", var(--font-sans); font-size: 10px; line-height: 1.6; color: var(--rc-muted); }
+
+/* The player: the selected item's video (or image), then its description */
+.archive-player { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
+.archive-screen {
+  position: relative; aspect-ratio: 1440 / 1024;
+  border-radius: 6px; overflow: hidden;
+  background: var(--bg-image);
+  box-shadow: 0 0 0 .5px rgb(0 0 0 / .18), 0 14px 28px -8px rgb(0 0 0 / .35);   /* a window's shadow, as in the Figma placeholder */
+}
+.archive-video, .archive-shot { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; transition: opacity .25s ease; }
+.archive-video[hidden], .archive-shot[hidden] { display: none; }   /* the Venmo image is partly see-through: the last clip mustn't show behind it */
+.archive-screen.is-swapping .archive-video { opacity: 0; }
+.archive-toggle, .archive-expand {
+  position: absolute; right: 12px; bottom: 12px;
+  display: grid; place-items: center; width: 36px; height: 36px;
+  border: 0; border-radius: 50%; cursor: pointer;
+  background: rgb(255 255 255 / .9); color: #222;
+  box-shadow: 0 1px 4px rgb(0 0 0 / .25);
+  opacity: 0; transition: opacity .2s ease;
+}
+.archive-expand { right: 56px; }                          /* beside pause */
+.archive-toggle svg, .archive-expand svg { width: 18px; height: 18px; }
+.archive-video { cursor: zoom-in; }                       /* a tap plays it full screen */
+.archive-shot { cursor: pointer; }                        /* an image item opens its case study */
+.archive-video:fullscreen { object-fit: contain; background: #000; cursor: auto; }
+.archive-toggle .i-play, .archive-screen.is-paused .archive-toggle .i-pause { display: none; }
+.archive-screen.is-paused .archive-toggle .i-play { display: block; }
+.archive-screen:hover :is(.archive-toggle, .archive-expand), .archive-toggle:focus-visible, .archive-expand:focus-visible,
+.archive-screen.is-paused :is(.archive-toggle, .archive-expand), .archive-screen.is-still :is(.archive-toggle, .archive-expand) { opacity: 1; }
+@media (hover: none) { .archive-toggle, .archive-expand { opacity: 1; } }
+.archive-screen.is-image :is(.archive-toggle, .archive-expand), .archive-expand[hidden] { display: none; }
+.archive-info { min-height: calc(16px * 1.37 * 4); display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }  /* 4 lines held, so the video doesn't jump */
+.archive-desc { margin: 0; font-family: var(--font-sans); font-size: 16px; line-height: 1.37; color: var(--text-primary); }
+.archive-link { text-decoration: none; }
+.archive-link .arrow { display: inline-block; transition: transform .25s var(--ease-out); }
+@media (hover: hover) { .archive-link:hover { color: var(--accent-hover); } .archive-link:hover .arrow { transform: translateX(4px); } }
+.archive-link:focus-visible, .archive-link:active { color: var(--accent-hover); }
+
+/* Narrow screens: the receipt alone. Tapping an item slides up a sheet from the bottom with the
+   player (js/site.js builds it and moves the player in). Previous / next at the bottom are the
+   case-study pager, smaller. The sheet's videos play on to the next item, like on desktop. */
+@media (max-width: 899px) {
+  .archive { display: block; padding-top: 0; }
+  .receipt { --rc-tilt: -1.5deg; width: min(390px, 100% - 16px); margin: 16px auto; }
+}
+.archive-sheet-backdrop {
+  position: fixed; inset: 0; z-index: 60;
+  background: rgb(18 14 28 / .45);
+  opacity: 0; pointer-events: none; transition: opacity .3s ease;
+}
+.archive-sheet {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 61;
+  max-height: 88vh; max-height: 88dvh; overflow-y: auto; overscroll-behavior: contain;
+  padding: 8px var(--layout-gutter) calc(16px + env(safe-area-inset-bottom));
+  background: var(--bg-page); border-radius: 20px 20px 0 0;
+  box-shadow: 0 -8px 24px rgb(0 0 0 / .18);
+  transform: translateY(105%); visibility: hidden;
+  transition: transform .4s var(--ease-out), visibility 0s .4s;
+}
+.sheet-is-open .archive-sheet { transform: none; visibility: visible; transition: transform .4s var(--ease-out); }
+.sheet-is-open .archive-sheet-backdrop { opacity: 1; pointer-events: auto; }
+html.sheet-is-open { overflow: hidden; }
+.sheet-grip { width: 40px; height: 4px; margin: 0 auto 12px; border-radius: 2px; background: var(--border-rule); }
+.sheet-head { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
+.sheet-title { flex: 1; min-width: 0; margin: 0; padding: 4px; overflow-wrap: break-word; }   /* Figma 12673:19745 */
+.sheet-line { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 4px; font-family: var(--font-serif); font-size: 20px; line-height: 1.33; }
+.sheet-name { display: flex; gap: 4px; font-weight: 600; color: var(--text-primary); }
+.sheet-num { flex: none; }
+.sheet-year { flex: none; font-weight: 400; color: var(--text-secondary); }   /* drops to its own line when the name is long */
+.sheet-meta { display: flex; flex-wrap: wrap; gap: 4px; font-family: var(--font-sans); font-weight: 400; font-size: 12px; line-height: 1.37; color: var(--text-secondary); }
+.sheet-close {
+  flex: none; display: grid; place-items: center; width: 40px; height: 40px; margin: -4px -8px 0 0;
+  border: 0; border-radius: 50%; background: none; color: var(--text-primary); cursor: pointer;
+}
+.sheet-close svg { width: 22px; height: 22px; }
+.archive-sheet .archive-player { gap: 12px; }
+/* edge to edge on phones. The width is spelled out: Safari sizes an aspect-ratio box from its width
+   before negative margins stretch it, which made it ~22px too short and cropped the video's top */
+.archive-sheet .archive-screen {
+  align-self: flex-start; width: calc(100% + 2 * var(--layout-gutter)); margin-inline: calc(-1 * var(--layout-gutter));
+  border-radius: 0; box-shadow: none;
+}
+/* zoomed in on phones: the clips have ~10% plain background each side of the app window, so the box is
+   narrower than the clip (1440 × 82% = 1181 wide) and cover trims 9% off each side, never the top or bottom */
+.archive-sheet .archive-screen:not(.is-image) { aspect-ratio: 1181 / 1024; }
+.archive-sheet .archive-desc { font-size: 14px; }
+.archive-sheet .archive-info { min-height: calc(14px * 1.37 * 4); }
+/* Previous / next: the case-study pager (label over title + arrow), in two halves under a rule */
+.sheet-pager {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 16px;
+  margin-top: 16px; padding-block: 16px 8px;
+  border-top: 2px solid var(--border-rule);
+}
+.sheet-pager button {
+  display: flex; flex-direction: column; gap: 2px; max-width: 100%; padding: 0;
+  border: 0; background: none; cursor: pointer;
+  color: var(--accent-default); transition: color .15s ease;
+}
+.sheet-pager button:active, .sheet-pager button:focus-visible { color: var(--accent-hover); }
+@media (hover: hover) { .sheet-pager button:hover { color: var(--accent-hover); } }
+.sheet-prev { grid-column: 1; justify-self: start; align-items: flex-start; text-align: left; }
+.sheet-next { grid-column: 2; justify-self: end; align-items: flex-end; text-align: right; }
+.sheet-prev .cs-pager-label { padding-left: 24px; }   /* lines up with the title's text, past the 20px arrow + 4px */
+.sheet-next .cs-pager-label { padding-right: 24px; }
+.sheet-pager .cs-pager-label { font-size: 12px; }
+.sheet-pager .cs-pager-title { font-size: 20px; }
+.sheet-pager svg { display: inline-block; width: 20px; height: 20px; vertical-align: -.2em; transition: transform .25s var(--ease-out); }
+.sheet-prev svg { margin-right: 4px; }
+.sheet-next svg { margin-left: 4px; }
+@media (hover: hover) { .sheet-prev:hover svg { transform: translateX(-4px); } .sheet-next:hover svg { transform: translateX(4px); } }
+@media (min-width: 900px) { .archive-sheet, .archive-sheet-backdrop { display: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .archive-video, .archive-toggle, .archive-expand, .rc-item, .archive-sheet, .archive-sheet-backdrop, .sheet-pager svg { transition: none; }
+}
 
 /* ---- Case studies ---------------------------------------------------------------------
    Figma "Portfolio designs 2026" › Cube Boards case study (light 9897:8171, dark 9702:17058).
@@ -777,6 +922,22 @@ html.lb-open { overflow: hidden; }
   transition: background-color .2s ease;
 }
 .gate-btn:hover { background: var(--accent-hover); }
+/* Button, size Small (Figma Style Guide 2026 › Button, Size=Small, 4935:223): the same pill at 7 × 16
+   padding, 12px label. Also the Archive sheet's "View case study" (Venmo) on phones, where it drops the
+   arrow: the pager's arrows are right below it. */
+.btn-s, .archive-sheet .archive-link {
+  display: inline-flex; align-items: center; justify-content: center;
+  margin: 0; padding: 7px 16px; border-radius: var(--radius-pill);
+  background: var(--accent-default); color: var(--text-on-accent); text-decoration: none;
+  font-family: var(--font-sans); font-weight: 500; font-size: 12px; line-height: 1.37; white-space: nowrap;
+  transition: background-color .2s ease;
+}
+.archive-sheet .archive-link { align-self: flex-start; }   /* hugs its text in the sheet's column */
+.archive-sheet .archive-link[hidden] { display: none; }
+.archive-sheet .archive-link .arrow { display: none; }
+.btn-s:active, .btn-s:focus-visible,
+.archive-sheet .archive-link:active, .archive-sheet .archive-link:focus-visible { background: var(--accent-hover); color: var(--text-on-accent); }
+@media (hover: hover) { .btn-s:hover, .archive-sheet .archive-link:hover { background: var(--accent-hover); color: var(--text-on-accent); } }
 .gate-note { font-style: italic; font-size: 14px; line-height: 1.37; color: var(--text-secondary); }
 .gate-note a { color: inherit; text-decoration: underline; text-underline-position: from-font; text-decoration-skip-ink: none; }
 .gate-note a:hover { color: var(--text-primary); }

@@ -18,7 +18,7 @@
   const SHORT_SCREEN = 500;      // windows shorter than this (phones held sideways): hero isn't fit to the screen
   const REVEAL_FIRST_MS = 150;   // first card's delay once its row scrolls into view
   const REVEAL_STEP_MS = 500;    // then each next card, in reading order
-  const ARCHIVE_STEP_MS = 120;   // archive cards: no first delay, and this far apart (they take 0.8s each)
+  const ARCHIVE_IMAGE_MS = 6000;  // ✏️ archive: how long an image item (Venmo) shows before the next item
   // (how long each card's own animation takes is --reveal-dur in css/site.css)
   const root = document.documentElement;
   const hero = document.getElementById('hero');
@@ -118,9 +118,8 @@
         .sort((a, b) => (a.target.compareDocumentPosition(b.target) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1))
         .forEach((e) => {
           const card = e.target, grid = card.parentElement, now = performance.now();
-          const fast = grid.classList.contains('grid-archive');   // archive: no wait, short steps
-          const start = Math.max(now + (fast ? 0 : REVEAL_FIRST_MS), nextStart.get(grid) || 0);
-          nextStart.set(grid, start + (fast ? ARCHIVE_STEP_MS : REVEAL_STEP_MS));
+          const start = Math.max(now + REVEAL_FIRST_MS, nextStart.get(grid) || 0);
+          nextStart.set(grid, start + REVEAL_STEP_MS);
           // anything before this card that scrolled past too fast to be seen is simply shown
           for (let c = card.previousElementSibling; c; c = c.previousElementSibling) {
             if (c.classList.contains('reveal') && !c.classList.contains('is-in')) { c.classList.add('is-in'); io.unobserve(c); }
@@ -133,53 +132,218 @@
     document.querySelectorAll('.reveal').forEach((el) => io.observe(el));
   }
 
-  /* ---- Archive: horizontal scroll ------------------------------------------------- */
-  // The archive is a row of cards. When the title + row reach the middle of the screen they stay
-  // put and the row slides left as you scroll down, at every screen size; the page keeps its normal
-  // spacing above and below. With reduced motion, or on very short screens (phones held sideways),
-  // it's a row you swipe instead.
+  /* ---- Archive: receipt + player ------------------------------------------------- */
+  // The selected receipt item plays beside the receipt. Each video plays once, then the next item is
+  // picked (an image item, like Venmo, shows for ARCHIVE_IMAGE_MS), round and round. Clicking an item
+  // jumps to it and plays it from the start. It only plays while the player is on screen, and the
+  // button on the video pauses / resumes it. Clicking the video, or the expand button, plays it full
+  // screen, looping until full screen is left (an image item, like Venmo, opens its case study instead). Videos load only once
+  // they're about to play. With reduced motion nothing plays by itself: the still shows and the
+  // button plays it, once.
+  // Narrow screens: the receipt stands alone. Tapping an item slides up a sheet (a dialog) with the
+  // player, its title, and previous / next arrows like the case-study pager; it plays on from there.
+  // Close it with ✕, the backdrop, Escape or a swipe down.
   const archive = document.getElementById('archive');
-  if (archive) {
-    const row = archive.querySelector('.grid-archive');
-    const canPin = () => innerHeight >= SHORT_SCREEN && !matchMedia('(prefers-reduced-motion: reduce)').matches;
-    let pinned = false, maxShift = 0, stickTop = 0, raf = 0;
-    const content = archive.firstElementChild;                  // h2 + row
-    const pin = Object.assign(document.createElement('div'), { className: 'archive-pin' });
-    const stage = Object.assign(document.createElement('div'), { className: 'archive-stage' });
-    function layout() {
-      const want = canPin();
-      if (want !== pinned) {
-        pinned = want;
-        archive.classList.toggle('is-pinned', pinned);
-        if (pinned) { stage.append(content); pin.append(stage); archive.append(pin); }
-        else { archive.append(content); pin.remove(); row.style.transform = ''; }
-      }
-      if (pinned) {
-        // slide until the last card lines up with the page's right margin
-        const r = row.getBoundingClientRect(), last = row.lastElementChild.getBoundingClientRect();
-        const margin = parseFloat(getComputedStyle(row).paddingRight) || 0;
-        maxShift = Math.max(0, Math.ceil(last.right - r.left + margin - row.clientWidth));
-        const vh = document.documentElement.clientHeight || innerHeight;
-        stickTop = Math.max(0, (vh - stage.offsetHeight) / 2);  // title + row centered on screen while it slides
-        stage.style.top = `${stickTop}px`;
-        pin.style.height = `${stage.offsetHeight + maxShift}px`;   // one pixel down = one pixel sideways
-      }
-      update();
+  if (archive && archive.querySelector('.archive-player')) {
+    const items = [...archive.querySelectorAll('.rc-item')];
+    const player = archive.querySelector('.archive-player');
+    const home = player.parentElement;                      // its place beside the receipt
+    const screen = player.querySelector('.archive-screen');
+    const video = screen.querySelector('.archive-video');
+    const shot = screen.querySelector('.archive-shot');
+    const toggle = screen.querySelector('.archive-toggle');
+    const expand = screen.querySelector('.archive-expand');
+    const desc = player.querySelector('.archive-desc');
+    const link = player.querySelector('.archive-link');
+    const narrow = matchMedia('(max-width: 899px)');
+    const still = matchMedia('(prefers-reduced-motion: reduce)');
+    let current = -1, seen = false, near = false, paused = still.matches, timer = 0, open = false, iosFull = false;
+    const autoNext = () => !still.matches;
+    const onScreen = () => (narrow.matches ? open : seen);
+    const title = (it) => it.querySelector('.rc-title').textContent;
+    // the pager's short name: data-short if the item has one, else the title without its "Cube: " / "Venmo: "
+    const short = (it) => it.dataset.short || title(it).replace(/^[^:]+: /, '');
+    const num = (it) => it.querySelector('.rc-num').textContent;
+    const arrow = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    const LEFT = 'M6.75 15.75 3 12m0 0 3.75-3.75M3 12h18', RIGHT = 'M17.25 8.25 21 12m0 0-3.75 3.75M21 12H3';
+
+    // the sheet (narrow screens)
+    const backdrop = Object.assign(document.createElement('div'), { className: 'archive-sheet-backdrop' });
+    const sheet = Object.assign(document.createElement('div'), { className: 'archive-sheet' });
+    sheet.setAttribute('role', 'dialog');
+    sheet.setAttribute('aria-modal', 'true');
+    sheet.setAttribute('aria-labelledby', 'archive-sheet-title');
+    sheet.innerHTML = `<div class="sheet-grip"></div>
+      <div class="sheet-head"><h3 class="sheet-title" id="archive-sheet-title"></h3>
+        <button class="sheet-close" type="button" aria-label="Close">${arrow('M6 18 18 6M6 6l12 12')}</button></div>
+      <div class="sheet-body"></div>
+      <nav class="sheet-pager" aria-label="More from the Archive">
+        <button class="sheet-prev" type="button"><span class="cs-pager-label"></span><span class="cs-pager-title"></span></button>
+        <button class="sheet-next" type="button"><span class="cs-pager-label"></span><span class="cs-pager-title"></span></button>
+      </nav>`;
+    document.body.append(backdrop, sheet);
+    const sheetTitle = sheet.querySelector('.sheet-title');
+    const sheetBody = sheet.querySelector('.sheet-body');
+    const prevBtn = sheet.querySelector('.sheet-prev'), nextBtn = sheet.querySelector('.sheet-next');
+    const closeBtn = sheet.querySelector('.sheet-close');
+    function mark() {                                        // the item showing; none on phones while the sheet is shut
+      items.forEach((b, i) => b.setAttribute('aria-pressed', String(i === current && (open || !narrow.matches))));
     }
-    function update() {
-      raf = 0;
-      if (pinned) {
-        const p = Math.min(1, Math.max(0, (stickTop - pin.getBoundingClientRect().top) / Math.max(1, maxShift)));
-        row.style.transform = `translate3d(${-p * maxShift}px, 0, 0)`;
+    function setSheet(o) {
+      if (open === o) return;
+      open = o;
+      mark();
+      [...document.body.children].forEach((el) => { if (el !== sheet && el !== backdrop) el.inert = o; });
+      root.classList.toggle('sheet-is-open', o);
+      run();
+      if (o) closeBtn.focus({ preventScroll: true });
+      else if (current >= 0) items[current].focus({ preventScroll: true });
+    }
+    const close = () => setSheet(false);
+    backdrop.addEventListener('click', close);
+    closeBtn.addEventListener('click', close);
+    addEventListener('keydown', (e) => { if (e.key === 'Escape' && open) close(); });
+    const step = (d) => { if (!still.matches) setPaused(false); select(current + d); };
+    prevBtn.addEventListener('click', () => step(-1));
+    nextBtn.addEventListener('click', () => step(1));
+    let y0 = null;                                           // swipe down (from the top of the sheet) to close
+    sheet.addEventListener('touchstart', (e) => { y0 = sheet.scrollTop <= 0 ? e.touches[0].clientY : null; }, { passive: true });
+    sheet.addEventListener('touchmove', (e) => { if (y0 != null && e.touches[0].clientY - y0 > 70) { y0 = null; close(); } }, { passive: true });
+
+    // "← Sidebar navigation": the arrow stays with its nearest word, as in the case-study pager
+    function pagerTitle(btn, text, d, before) {
+      const el = btn.querySelector('.cs-pager-title');
+      const words = text.split(' ');
+      const keep = before ? words.shift() : words.pop();
+      const nowrap = Object.assign(document.createElement('span'), { className: 'nowrap' });
+      nowrap.innerHTML = arrow(d);
+      if (before) nowrap.append(keep); else nowrap.prepend(keep);
+      el.replaceChildren();
+      if (before) el.append(nowrap, words.length ? ` ${words.join(' ')}` : '');
+      else el.append(words.length ? `${words.join(' ')} ` : '', nowrap);
+    }
+    function setPaused(p) {
+      paused = p;
+      screen.classList.toggle('is-paused', p);
+      toggle.setAttribute('aria-label', p ? 'Play video' : 'Pause video');
+    }
+    function load(it) {
+      if (it.dataset.video && video.getAttribute('src') !== it.dataset.video) video.src = it.dataset.video;
+    }
+    function run() {                                         // play, pause or wait, to match the state
+      clearTimeout(timer);
+      if (full()) return;                                    // full screen: the visitor is in charge
+      const it = items[current];
+      const go = onScreen() && !paused;
+      if (it.dataset.image) { if (go && autoNext()) timer = setTimeout(() => select(current + 1), ARCHIVE_IMAGE_MS); return; }
+      if (!go) { video.pause(); return; }
+      load(it);
+      video.play().catch(() => {});
+    }
+    function select(i) {
+      current = (i + items.length) % items.length;
+      const it = items[current];
+      mark();
+      desc.textContent = it.querySelector('.rc-desc').textContent;
+      link.hidden = !it.dataset.link;
+      if (it.dataset.link) link.href = it.dataset.link;
+      const image = !!it.dataset.image;
+      screen.classList.toggle('is-image', image);
+      shot.hidden = !image; video.hidden = image;
+      if (image) {
+        video.pause();
+        shot.src = it.dataset.image; shot.alt = it.dataset.label;
+      } else {
+        video.poster = it.dataset.poster;
+        video.setAttribute('aria-label', it.dataset.label);
+        if (near) load(it);
+      }
+      // the sheet's title + pager
+      // Figma (Portfolio designs 2026, 12673:19745): "01 Cube: Build with AI (2026)" / "#Tag #Tag"
+      const el = (tag, cls, ...kids) => { const e = document.createElement(tag); e.className = cls; e.append(...kids); return e; };
+      const spaced = (els) => els.flatMap((e, i) => (i ? [' ', e] : [e]));   // spaces for screen readers; flex gaps do the visual spacing
+      const tags = [...it.querySelectorAll('.rc-tags span')].map((s) => el('span', '', s.textContent));
+      sheetTitle.replaceChildren(
+        el('span', 'sheet-line', ...spaced([
+          el('span', 'sheet-name', ...spaced([el('span', 'sheet-num', num(it)), el('span', '', title(it))])),
+          el('span', 'sheet-year', `(${it.querySelector('.rc-year').textContent})`),
+        ])),
+        ' ',
+        el('small', 'sheet-meta', ...spaced(tags)),
+      );
+      const p = items[(current - 1 + items.length) % items.length], n = items[(current + 1) % items.length];
+      pagerTitle(prevBtn, short(p), LEFT, true);
+      pagerTitle(nextBtn, short(n), RIGHT, false);
+      prevBtn.querySelector('.cs-pager-label').textContent = num(p);   // the item's number where the pager says PREVIOUS / NEXT
+      nextBtn.querySelector('.cs-pager-label').textContent = num(n);
+      prevBtn.setAttribute('aria-label', `Previous: ${title(p)}`);
+      nextBtn.setAttribute('aria-label', `Next: ${title(n)}`);
+      run();
+    }
+
+    items.forEach((b, i) => b.addEventListener('click', () => {
+      if (!still.matches) setPaused(false);                  // picking one means: show me this
+      if (i === current && !video.hidden) video.currentTime = 0;
+      select(i);
+      if (narrow.matches) setSheet(true);
+    }));
+    toggle.addEventListener('click', () => {
+      setPaused(!paused);
+      if (!paused && video.ended) video.currentTime = 0;
+      run();
+    });
+    video.addEventListener('ended', () => {
+      if (full()) { video.currentTime = 0; video.play().catch(() => {}); return; }   // full screen loops this one
+      if (autoNext()) select(current + 1); else { setPaused(true); run(); }
+    });
+
+    // full screen: the standard API, or the iPhone's own player (which only takes a <video>)
+    const full = () => iosFull || (document.fullscreenElement || document.webkitFullscreenElement) === video;
+    const canFull = !!(video.requestFullscreen || video.webkitRequestFullscreen || video.webkitEnterFullscreen);
+    expand.hidden = !canFull;
+    function goFull() {
+      if (!canFull || full() || video.hidden) return;
+      clearTimeout(timer);
+      load(items[current]);
+      setPaused(false);
+      video.play().catch(() => {});
+      if (video.requestFullscreen || video.webkitRequestFullscreen) {
+        Promise.resolve((video.requestFullscreen || video.webkitRequestFullscreen).call(video)).then(
+          () => window.screen.orientation?.lock?.('landscape').catch(() => {}),   // Android turns it sideways
+          () => run(),                                       // refused (an embed that blocks it): carry on as before
+        );
+      } else {
+        try { video.webkitEnterFullscreen(); } catch { run(); }   // the iPhone player brings its own controls
       }
     }
-    const queue = () => { if (!raf) raf = requestAnimationFrame(update); };
-    addEventListener('scroll', queue, { passive: true });
-    row.addEventListener('scroll', queue, { passive: true });
-    addEventListener('resize', layout);
-    window.addEventListener('load', layout);
-    if (document.fonts) document.fonts.ready.then(layout);
-    layout();
+    function fullChange() {                                  // in: controls to scrub, pause and exit; out: carry on
+      video.controls = full();
+      if (full()) return;
+      setPaused(video.paused && !video.ended);
+      if (video.ended) video.currentTime = 0;
+      run();
+    }
+    video.addEventListener('click', goFull);
+    expand.addEventListener('click', goFull);
+    document.addEventListener('fullscreenchange', fullChange);
+    document.addEventListener('webkitfullscreenchange', fullChange);
+    video.addEventListener('webkitbeginfullscreen', () => { iosFull = true; });
+    video.addEventListener('webkitendfullscreen', () => { iosFull = false; fullChange(); });
+    shot.addEventListener('click', () => { if (!link.hidden) link.click(); });   // Venmo's image opens the case study
+
+    if ('IntersectionObserver' in window) {
+      new IntersectionObserver(([e]) => { near = e.isIntersecting; if (near) load(items[current]); }, { rootMargin: '400px 0px' }).observe(archive);
+      new IntersectionObserver(([e]) => { seen = e.isIntersecting; run(); }, { threshold: 0.5 }).observe(screen);
+    } else { near = seen = true; }
+    const fit = () => {                                      // the player goes in the sheet or beside the receipt
+      if (narrow.matches) sheetBody.append(player);
+      else { setSheet(false); home.append(player); }
+      select(current);
+    };
+    narrow.addEventListener('change', fit);
+    still.addEventListener('change', () => { setPaused(still.matches); run(); });
+    setPaused(paused);
+    current = 0; fit();
   }
 
   /* ---- Case study password gate --------------------------------------------------- */
