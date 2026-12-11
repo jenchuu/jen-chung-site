@@ -495,7 +495,7 @@ html.sheet-is-open { overflow: hidden; }
 .sheet-pager {
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 16px;
   margin-top: 16px; padding-block: 16px 8px;
-  border-top: 2px solid var(--border-rule);
+  border-top: 1px solid var(--border-rule);   /* lighter than the case-study pager's 2px */
 }
 .sheet-pager button {
   display: flex; flex-direction: column; gap: 2px; max-width: 100%; padding: 0;
