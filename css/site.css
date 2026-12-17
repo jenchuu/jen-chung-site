@@ -396,6 +396,7 @@ a.card:active .card-cta, .cs-pager a:active { color: var(--accent-hover); }
 .rc-name { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .rc-tags { display: flex; flex-wrap: wrap; column-gap: 4px; font-family: var(--font-sans); font-size: 10px; color: var(--rc-muted); }
 .rc-year { flex: none; margin-left: 8px; color: var(--rc-muted); }
+.rc-short, .rc-yr, .rc-view { display: none; }            /* phones only (below); js/site.js adds them */
 .rc-totals { display: flex; flex-direction: column; gap: 4px; margin: 0; font-family: var(--font-serif); font-size: 14px; line-height: 1.37; }
 .rc-totals div { display: flex; justify-content: space-between; }
 .rc-totals dt, .rc-totals dd { margin: 0; }
@@ -433,6 +434,7 @@ a.card:active .card-cta, .cs-pager a:active { color: var(--accent-hover); }
 .archive-screen.is-paused .archive-toggle .i-play { display: block; }
 .archive-screen:hover :is(.archive-toggle, .archive-expand), .archive-toggle:focus-visible, .archive-expand:focus-visible,
 .archive-screen.is-paused :is(.archive-toggle, .archive-expand), .archive-screen.is-still :is(.archive-toggle, .archive-expand) { opacity: 1; }
+.archive-controls { display: none; }                     /* phones only (below) */
 @media (hover: none) { .archive-toggle, .archive-expand { opacity: 1; } }
 .archive-screen.is-image :is(.archive-toggle, .archive-expand), .archive-expand[hidden] { display: none; }
 .archive-info { min-height: calc(16px * 1.37 * 4); display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }  /* 4 lines held, so the video doesn't jump */
@@ -444,10 +446,30 @@ a.card:active .card-cta, .cs-pager a:active { color: var(--accent-hover); }
 
 /* Narrow screens: the receipt alone. Tapping an item slides up a sheet from the bottom with the
    player (js/site.js builds it and moves the player in). Previous / next at the bottom are the
-   case-study pager, smaller. The sheet's videos play on to the next item, like on desktop. */
+   case-study pager, smaller. In the sheet each video plays once; a bar under it plays / pauses / replays and scrubs.
+   Rows: Figma "Mobile Home_LightTheme" (12846:7088): "01 Cube: Bkgrd tasks (2026)  View -->" */
 @media (max-width: 899px) {
   .archive { display: block; padding-top: 0; }
-  .receipt { --rc-tilt: -1.5deg; width: min(390px, 100% - 16px); margin: 16px auto; }
+  .receipt { --rc-tilt: -2deg; width: min(390px, 100% - 16px); margin: 16px auto; }   /* 342 on a 390 iPhone */
+  /* number | title (year) | View; the tags run on under View, as in Figma */
+  .rc-item { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 8px; }
+  .rc-name { display: contents; }
+  .rc-num { grid-area: 1 / 1; width: auto; margin-right: 0; }
+  .rc-line { grid-area: 1 / 2; }
+  .rc-tags { grid-area: 2 / 2 / 3 / 4; }
+  .rc-view { grid-area: 1 / 3; }
+  .rc-line { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 4px; }
+  .rc-yr { display: inline; font-size: 14px; color: var(--rc-muted); }
+  .rc-year { display: none; }
+  .rc-short { display: inline; }
+  .rc-full:has(+ .rc-short) {                              /* still read out, just not shown */
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
+  .rc-view {                                               /* Inter draws "-->" as a long arrow */
+    display: block; flex: none; font-family: var(--font-sans); font-size: 14px; line-height: 22px;
+    color: var(--accent-default); transition: color .15s ease;
+  }
+  .rc-item:active .rc-view { color: var(--accent-hover); }
 }
 .archive-sheet-backdrop {
   position: fixed; inset: 0; z-index: 60;
@@ -489,6 +511,42 @@ html.sheet-is-open { overflow: hidden; }
 /* zoomed in on phones: the clips have ~10% plain background each side of the app window, so the box is
    narrower than the clip (1440 × 82% = 1181 wide) and cover trims 9% off each side, never the top or bottom */
 .archive-sheet .archive-screen:not(.is-image) { aspect-ratio: 1181 / 1024; }
+.archive-sheet :is(.archive-toggle, .archive-expand) { display: none; }   /* the bar below does it */
+.archive-sheet .archive-video { cursor: pointer; }        /* a tap plays / pauses */
+.archive-sheet .archive-controls {
+  display: flex; align-items: center; gap: 12px; margin-block: -4px;   /* 8px from the video and the text */
+  font-family: var(--font-sans); font-size: 12px; color: var(--text-secondary);
+}
+.archive-sheet .archive-screen.is-image + .archive-controls { display: none; }
+.ac-play {
+  flex: none; display: grid; place-items: center; width: 32px; height: 32px; margin-left: -6px; padding: 0;
+  border: 0; border-radius: 50%; background: none; color: var(--text-primary); cursor: pointer;
+}
+.ac-play svg { width: 20px; height: 20px; }
+.ac-play .i-play, .archive-controls.is-paused .ac-play .i-pause { display: none; }
+.archive-controls.is-paused .ac-play .i-play { display: block; }
+.ac-play .i-replay, .archive-controls.is-ended .ac-play :is(.i-play, .i-pause) { display: none; }
+.archive-controls.is-ended .ac-play .i-replay { display: block; }
+.ac-scrub {                                                /* a 4px track in a 32px touch strip */
+  --p: 0;                                                  /* 0–1, set by js/site.js */
+  --at: calc(6px + (100% - 12px) * var(--p));              /* the knob's centre: never past either end */
+  position: relative; flex: 1; height: 32px; cursor: pointer; touch-action: none;
+}
+.ac-scrub::before {                                        /* track: played part, then the rest */
+  content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 4px; margin-top: -2px; border-radius: 2px;
+  background: linear-gradient(90deg, var(--text-primary) var(--at), var(--border-rule) var(--at));
+}
+.ac-scrub::after {                                         /* the knob */
+  content: ""; position: absolute; top: 50%; left: var(--at); width: 12px; height: 12px; margin: -6px 0 0 -6px;
+  border-radius: 50%; background: var(--text-primary);
+}
+.ac-scrub:focus-visible { outline: 2px solid var(--accent-default); outline-offset: 2px; border-radius: 4px; }
+.ac-time { flex: none; min-width: 72px; text-align: right; font-variant-numeric: tabular-nums; }
+/* swiping to the next / previous item: the new one slides in from that side */
+.archive-sheet.is-from-next :is(.sheet-head, .sheet-body) { animation: sheet-in-next .28s var(--ease-out); }
+.archive-sheet.is-from-prev :is(.sheet-head, .sheet-body) { animation: sheet-in-prev .28s var(--ease-out); }
+@keyframes sheet-in-next { from { opacity: 0; transform: translateX(24px); } }
+@keyframes sheet-in-prev { from { opacity: 0; transform: translateX(-24px); } }
 .archive-sheet .archive-desc { font-size: 14px; }
 .archive-sheet .archive-info { min-height: calc(14px * 1.37 * 4); }
 /* Previous / next: the case-study pager (label over title + arrow), in two halves under a rule */

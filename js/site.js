@@ -140,8 +140,11 @@
   // screen, looping until full screen is left (an image item, like Venmo, opens its case study instead). Videos load only once
   // they're about to play. With reduced motion nothing plays by itself: the still shows and the
   // button plays it, once.
-  // Narrow screens: the receipt stands alone. Tapping an item slides up a sheet (a dialog) with the
-  // player, its title, and previous / next arrows like the case-study pager; it plays on from there.
+  // Narrow screens: the receipt stands alone, each row with its (year) and "View -->". Tapping one slides up
+  // a sheet (a dialog) with the player, its title, and previous / next arrows like the case-study pager.
+  // There each video plays once and stops on its last frame (no moving on by itself, no full screen); a bar
+  // under it plays / pauses / replays and scrubs, tapping the video does the same as its button, and a swipe
+  // left / right goes to the next / previous item.
   // Close it with ✕, the backdrop, Escape or a swipe down.
   const archive = document.getElementById('archive');
   if (archive && archive.querySelector('.archive-player')) {
@@ -155,17 +158,44 @@
     const expand = screen.querySelector('.archive-expand');
     const desc = player.querySelector('.archive-desc');
     const link = player.querySelector('.archive-link');
+    const bar = document.createElement('div');              // phones only (css): play / pause, scrub, time
+    bar.className = 'archive-controls';
+    bar.innerHTML = `<button class="ac-play" type="button" aria-label="Pause video">${toggle.innerHTML}<svg class="i-replay" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3L4.5 8.9M4.5 4.5v4.4h4.4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <div class="ac-scrub" role="slider" tabindex="0" aria-label="Video position" aria-valuemin="0"></div>
+      <span class="ac-time" aria-hidden="true">0:00 / 0:00</span>`;
+    screen.after(bar);
+    const barPlay = bar.querySelector('.ac-play'), scrub = bar.querySelector('.ac-scrub'), time = bar.querySelector('.ac-time');
     const narrow = matchMedia('(max-width: 899px)');
     const still = matchMedia('(prefers-reduced-motion: reduce)');
     let current = -1, seen = false, near = false, paused = still.matches, timer = 0, open = false, iosFull = false;
-    const autoNext = () => !still.matches;
+    const autoNext = () => !still.matches && !narrow.matches;   // phones: no moving on by itself
     const onScreen = () => (narrow.matches ? open : seen);
-    const title = (it) => it.querySelector('.rc-title').textContent;
+    const title = (it) => it.dataset.title;
     // the pager's short name: data-short if the item has one, else the title without its "Cube: " / "Venmo: "
     const short = (it) => it.dataset.short || title(it).replace(/^[^:]+: /, '');
     const num = (it) => it.querySelector('.rc-num').textContent;
     const arrow = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
     const LEFT = 'M6.75 15.75 3 12m0 0 3.75-3.75M3 12h18', RIGHT = 'M17.25 8.25 21 12m0 0-3.75 3.75M21 12H3';
+
+    // Phone rows (Figma 12846:7088): "01 Cube: Bkgrd tasks (2026)   View -->". The short name (data-short),
+    // the (year) and "View -->" are added here and only show on phones; desktop keeps the year column.
+    const span = (cls, text) => Object.assign(document.createElement('span'), { className: cls, textContent: text });
+    items.forEach((it) => {
+      const t = it.querySelector('.rc-title');
+      it.dataset.title = t.textContent;
+      if (it.dataset.short) {
+        const full = t.textContent.replace(/^[^:]+: /, '');
+        const shortName = span('rc-short', it.dataset.short);
+        shortName.setAttribute('aria-hidden', 'true');
+        t.replaceChildren(t.textContent.slice(0, -full.length), span('rc-full', full), shortName);
+      }
+      const line = span('rc-line', '');
+      t.replaceWith(line);
+      line.append(t, ' ', span('rc-yr', `(${it.querySelector('.rc-year').textContent})`));
+      const view = span('rc-view', 'View -->');
+      view.setAttribute('aria-hidden', 'true');
+      it.querySelector('.rc-year').after(view);
+    });
 
     // the sheet (narrow screens)
     const backdrop = Object.assign(document.createElement('div'), { className: 'archive-sheet-backdrop' });
@@ -203,12 +233,35 @@
     backdrop.addEventListener('click', close);
     closeBtn.addEventListener('click', close);
     addEventListener('keydown', (e) => { if (e.key === 'Escape' && open) close(); });
-    const step = (d) => { if (!still.matches) setPaused(false); select(current + d); };
+    const step = (d) => {
+      if (!still.matches) setPaused(false);
+      select(current + d);
+      if (still.matches) return;                             // the new item slides in from the side it came from
+      sheet.classList.remove('is-from-next', 'is-from-prev');
+      void sheet.offsetWidth;
+      sheet.classList.add(d > 0 ? 'is-from-next' : 'is-from-prev');
+    };
+    sheet.addEventListener('animationend', () => sheet.classList.remove('is-from-next', 'is-from-prev'));
     prevBtn.addEventListener('click', () => step(-1));
     nextBtn.addEventListener('click', () => step(1));
-    let y0 = null;                                           // swipe down (from the top of the sheet) to close
-    sheet.addEventListener('touchstart', (e) => { y0 = sheet.scrollTop <= 0 ? e.touches[0].clientY : null; }, { passive: true });
-    sheet.addEventListener('touchmove', (e) => { if (y0 != null && e.touches[0].clientY - y0 > 70) { y0 = null; close(); } }, { passive: true });
+    // swipe left / right: next / previous item; swipe down (from the top of the sheet): close
+    let x0 = null, y0 = null, axis = '', top = false;
+    sheet.addEventListener('touchstart', (e) => {
+      if (e.touches.length > 1 || e.target.closest('.ac-scrub')) { x0 = null; return; }   // the scrubber drags on its own
+      x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; axis = ''; top = sheet.scrollTop <= 0;
+    }, { passive: true });
+    sheet.addEventListener('touchmove', (e) => {
+      if (x0 == null) return;
+      const dx = e.touches[0].clientX - x0, dy = e.touches[0].clientY - y0;
+      if (!axis && Math.max(Math.abs(dx), Math.abs(dy)) > 10) axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
+      if (axis === 'y' && top && dy > 70) { x0 = null; close(); }
+    }, { passive: true });
+    sheet.addEventListener('touchend', (e) => {
+      if (x0 == null || axis !== 'x') return;
+      const dx = e.changedTouches[0].clientX - x0;
+      x0 = null;
+      if (Math.abs(dx) > 50) step(dx < 0 ? 1 : -1);
+    });
 
     // "← Sidebar navigation": the arrow stays with its nearest word, as in the case-study pager
     function pagerTitle(btn, text, d, before) {
@@ -225,7 +278,9 @@
     function setPaused(p) {
       paused = p;
       screen.classList.toggle('is-paused', p);
+      bar.classList.toggle('is-paused', p);
       toggle.setAttribute('aria-label', p ? 'Play video' : 'Pause video');
+      barPlay.setAttribute('aria-label', p ? (video.ended ? 'Replay video' : 'Play video') : 'Pause video');
     }
     function load(it) {
       if (it.dataset.video && video.getAttribute('src') !== it.dataset.video) video.src = it.dataset.video;
@@ -258,6 +313,7 @@
         video.setAttribute('aria-label', it.dataset.label);
         if (near) load(it);
       }
+      showTime();
       // the sheet's title + pager
       // Figma (Portfolio designs 2026, 12673:19745): "01 Cube: Build with AI (2026)" / "#Tag #Tag"
       const el = (tag, cls, ...kids) => { const e = document.createElement(tag); e.className = cls; e.append(...kids); return e; };
@@ -323,13 +379,63 @@
       if (video.ended) video.currentTime = 0;
       run();
     }
-    video.addEventListener('click', goFull);
+    video.addEventListener('click', () => (narrow.matches ? toggle.click() : goFull()));   // phones: no full screen
     expand.addEventListener('click', goFull);
     document.addEventListener('fullscreenchange', fullChange);
     document.addEventListener('webkitfullscreenchange', fullChange);
     video.addEventListener('webkitbeginfullscreen', () => { iosFull = true; });
     video.addEventListener('webkitendfullscreen', () => { iosFull = false; fullChange(); });
     shot.addEventListener('click', () => { if (!link.hidden) link.click(); });   // Venmo's image opens the case study
+
+    // Phones: the bar under the video (play / pause, scrub, time), so nothing sits on the clip
+    barPlay.addEventListener('click', () => toggle.click());
+    const ended = (e) => {                                   // at the end: the button replays it from 0:00
+      bar.classList.toggle('is-ended', e);
+      if (e) barPlay.setAttribute('aria-label', 'Replay video');
+    };
+    video.addEventListener('ended', () => ended(true));
+    ['play', 'seeking', 'emptied'].forEach((ev) => video.addEventListener(ev, () => ended(false)));
+    const fmt = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+    let scrubbing = false, resume = false, tick = 0;
+    function showTime() {
+      const d = video.duration || 0, t = video.hidden || !d ? 0 : video.currentTime;
+      scrub.style.setProperty('--p', d ? t / d : 0);
+      scrub.setAttribute('aria-valuenow', Math.round(t));
+      scrub.setAttribute('aria-valuemax', Math.round(d));
+      scrub.setAttribute('aria-valuetext', `${fmt(t)} of ${fmt(d)}`);
+      time.textContent = `${fmt(t)} / ${fmt(d)}`;
+    }
+    const loop = () => { showTime(); if (!video.paused) tick = requestAnimationFrame(loop); };   // smooth while playing
+    video.addEventListener('play', () => { cancelAnimationFrame(tick); tick = requestAnimationFrame(loop); });
+    ['pause', 'seeked', 'loadedmetadata', 'emptied'].forEach((ev) => video.addEventListener(ev, showTime));
+    function seekTo(x) {
+      const r = scrub.getBoundingClientRect();
+      if (!video.duration) return;
+      video.currentTime = Math.min(Math.max((x - r.left - 6) / (r.width - 12), 0), 1) * video.duration;
+      showTime();
+    }
+    scrub.addEventListener('pointerdown', (e) => {
+      if (!video.duration) return;
+      scrubbing = true; resume = !video.paused;
+      video.pause();
+      scrub.setPointerCapture(e.pointerId);
+      seekTo(e.clientX);
+    });
+    scrub.addEventListener('pointermove', (e) => { if (scrubbing) seekTo(e.clientX); });
+    const endScrub = () => {
+      if (!scrubbing) return;
+      scrubbing = false;
+      if (resume) video.play().catch(() => {});
+    };
+    scrub.addEventListener('pointerup', endScrub);
+    scrub.addEventListener('pointercancel', endScrub);
+    scrub.addEventListener('keydown', (e) => {               // arrows: 5 seconds back / on; Home / End
+      const jump = { ArrowLeft: -5, ArrowDown: -5, ArrowRight: 5, ArrowUp: 5 }[e.key];
+      if (!video.duration || (jump == null && e.key !== 'Home' && e.key !== 'End')) return;
+      e.preventDefault();
+      video.currentTime = e.key === 'Home' ? 0 : e.key === 'End' ? video.duration - 0.1 : Math.min(Math.max(video.currentTime + jump, 0), video.duration);
+      showTime();
+    });
 
     if ('IntersectionObserver' in window) {
       new IntersectionObserver(([e]) => { near = e.isIntersecting; if (near) load(items[current]); }, { rootMargin: '400px 0px' }).observe(archive);
